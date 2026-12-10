@@ -7,7 +7,7 @@ struct Mode {
 
 struct Config {
     var hotkey = "option+space"
-    var model = "claude-haiku-5-5"
+    var model = "claude-sonnet-5-5"
     var effort = "low"
     var prewarm = true
     var grabSelection = true

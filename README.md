@@ -13,7 +13,7 @@
 | 結果 | toast 後直接貼上 | 串流顯示在視窗，Enter 貼上 / ⌘↵ 複製 |
 | 設定 | GUI + `config.json` | 純文字 `~/.config/fanyi/config` + `modes/*.md`（ghostty / nvim 風格） |
 
-實測（Haiku 5.5、effort low）：按 Enter 到第一個字約 **0.5s**，一句話完整結果約 **0.6–0.7s**；冷啟動約 1.0–1.1s。
+實測（Sonnet 5.5、effort low）：一句話完整結果約 **0.7s**（p90 0.9s）；冷啟動約 1.0–1.5s。Haiku 速度差不多，但在 19 句測試集上只有約 85% 正確，Sonnet 約 98%。
 
 ## 需求
 
@@ -93,8 +93,8 @@ fanyi mode edit | show | rm | enable | disable NAME
 
 ```ini
 hotkey = option+space
-# 要品質可換 claude-sonnet-5-5 / claude-opus-5-5
-model = claude-haiku-5-5
+# 也可換 claude-haiku-5-5（一樣快但較不穩）/ claude-opus-5-5
+model = claude-sonnet-5-5
 effort = low
 # 常駐暖好的 claude 行程（~165MB）
 prewarm = true

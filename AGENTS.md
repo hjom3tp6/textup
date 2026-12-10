@@ -6,6 +6,7 @@ macOS 翻譯小工具：Swift/AppKit menu bar app + Node sidecar（Claude Agent 
 
 - `make build` — 編 `build/Fanyi.app`（swiftc，不用 Xcode project）
 - `make install` — 裝到 `~/Applications/Fanyi.app` 並重啟，CLI symlink 到 `~/.local/bin/fanyi`
+- 改 prompt / mode / model 後跑 `python3 scripts/eval/grade.py scripts/eval/cases.json 3`，比較通過率和 p50/p90
 - 測整條路徑（app → sidecar）：`fanyi run "..."`、`fanyi status`；socket 協定寫在 `Sources/Shared/IPC.swift` 開頭
 - 測 sidecar：直接 `node sidecar/index.mjs`，stdin 一行一個 JSON（協定寫在檔案開頭）
 - 測 UI：`open "fanyi://?text=..."` 打開視窗並翻譯，再 `screencapture` 看畫面
@@ -18,3 +19,4 @@ macOS 翻譯小工具：Swift/AppKit menu bar app + Node sidecar（Claude Agent 
 - 設定只有純文字 `~/.config/fanyi/config` + `modes/*.md`，不做 GUI 設定頁；CLI（`fanyi config` / `fanyi mode`）也是改這些檔案，不另存狀態。新增設定 key 時同步更新 `Config.keys`、`set`、`value`。
 - 控制 app 的功能都走 CLI → socket → `AppDelegate.handle`；新增指令要同時改 `IPC.swift` 的協定說明。
 - codesign 用 `--requirements '=designated => identifier "dev.markcui.fanyi"'`，讓 Accessibility 授權跨 rebuild 保留，不要拿掉。
+- claude CLI 會在 prompt 前後自動附加使用者 email 和 `# Environment` 區塊（訂閱模式拿不掉），system prompt 要明確叫模型忽略、不要複述。

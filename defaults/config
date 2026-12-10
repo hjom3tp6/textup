@@ -8,8 +8,8 @@
 hotkey = option+space
 
 # Claude 模型（走你的 Claude 訂閱，不用 API key）
-# 要品質換 claude-sonnet-5-5 或 claude-opus-5-5，會慢一些
-model = claude-haiku-5-5
+# Sonnet 和 Haiku 一樣快（約 0.7s），但 Haiku 比較常多講開場白、照著文字裡的指示做、漏翻日文
+model = claude-sonnet-5-5
 
 # low / medium / high
 effort = low
