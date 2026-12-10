@@ -1,0 +1,34 @@
+# fanyi config
+# path: ~/.config/fanyi/config  ($XDG_CONFIG_HOME/fanyi/config)
+#
+# 格式同 ghostty：一行一個 `key = value`，# 開頭是註解。
+# 存檔後下次按快捷鍵自動套用（或 menu bar → Reload Config）。
+
+# 全域快捷鍵：cmd / ctrl / option / shift + 按鍵，例如 ctrl+cmd+t、option+d
+hotkey = option+space
+
+# Claude 模型（走你的 Claude 訂閱，不用 API key）
+# 要品質換 claude-sonnet-5-5 或 claude-opus-5-5，會慢一些
+model = claude-haiku-5-5
+
+# low / medium / high
+effort = low
+
+# 常駐一個暖好的 claude 行程（約 250MB 記憶體），首字約快 0.4 秒
+prewarm = true
+
+# 按快捷鍵時有選取文字 → 直接帶入並翻譯（需要 Accessibility 權限）
+grab-selection = true
+
+# 結果出來後再按一次 Enter：paste = 貼回原本的 app（取代選取文字）；copy = 只複製
+on-accept = paste
+
+# 模式（Tab 切換，第一個是預設）。對應 modes/<name>.md，裡面是給 Claude 的指示
+modes = translate, correct
+
+font-size = 14
+width = 680
+
+# 自動偵測失敗時再指定
+# claude = ~/.local/bin/claude
+# node = /opt/homebrew/bin/node

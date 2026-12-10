@@ -1,0 +1,99 @@
+# fanyi
+
+超輕量的 macOS 翻譯／潤稿小工具：按快捷鍵 → 跳出視窗 → 貼上就翻譯 → Enter 貼回原本的 app。
+走 **Claude Agent SDK + 你的 Claude 訂閱**（用 `claude` CLI 的登入），不用 API key。
+
+參考 [text-enhancer](https://github.com/hjom3tp6/text-enhancer)，但追求更快、入口更淺：
+
+| | text-enhancer | fanyi |
+|---|---|---|
+| UI | Electron + React | 原生 AppKit（單一 Swift binary，~300KB） |
+| 暖機 | 打開視窗時才 `startup()` | 常駐一個 `prewarm()` spare，用完立刻補下一個 |
+| 入口 | 快捷鍵 → 打字 → Enter → 自動貼上 | 同上；**有選取文字時直接帶入並開始翻譯**；也可 `open "fanyi://?text=..."` |
+| 結果 | toast 後直接貼上 | 串流顯示在視窗，Enter 貼上 / ⌘↵ 複製 |
+| 設定 | GUI + `config.json` | 純文字 `~/.config/fanyi/config` + `modes/*.md`（ghostty / nvim 風格） |
+
+實測（Haiku 5.5、effort low）：按 Enter 到第一個字約 **0.5s**，一句話完整結果約 **0.6–0.7s**；冷啟動約 1.0–1.1s。
+
+## 需求
+
+- macOS 14+（Apple Silicon）
+- Claude Code CLI 已安裝並登入（`claude` → `/login`，用 Claude 訂閱）
+- Node.js（自動找 `/opt/homebrew/bin/node`、fnm default 等）
+- Xcode Command Line Tools（`swiftc`）
+
+## 安裝
+
+```bash
+make install     # build → ~/Applications/Fanyi.app → 啟動
+```
+
+第一次啟動：
+
+1. **Accessibility**：System Settings → Privacy & Security → Accessibility 允許 Fanyi（抓選取文字、貼回原 app 用；只打字 + 複製的話不需要）。
+   簽章的 designated requirement 綁 bundle id（不是 cdhash），授權一次後 rebuild 應該不用重給；若失效，把 Fanyi 從清單移除再加回去。
+   沒權限時按快捷鍵，視窗底部會提示。
+2. 開機自動啟動：menu bar 圖示 → **Launch at Login**。
+
+## 用法
+
+| 按鍵 | 動作 |
+|---|---|
+| `option+space`（可改） | 開／關視窗。有選取文字會直接帶入並翻譯 |
+| `⌘V` | 貼上文字就直接翻譯，不用按 Enter |
+| `↵` | 打字後執行；結果出來後再按一次 = 貼回原 app（取代選取） |
+| `⌘↵` | 複製結果並關閉 |
+| `⇧↵` | 換行 |
+| `⇥` / `⇧⇥` / `⌘1…9` | 切換模式（已有結果會直接重跑） |
+| `esc` | 關閉 |
+
+抓選取文字的順序：Accessibility 直接讀（原生 app、Chrome）→ 同一個 app 8 秒內「選取即複製」寫進剪貼簿的內容（Claude Code、tmux 等 TUI 自己處理選取的情況）→ 模擬 ⌘C（最多等 0.35s，之後還原剪貼簿）。
+
+URL scheme（給 Raycast / shell / 其他工具用）：
+
+```bash
+open "fanyi://?text=hello%20world"          # 預設模式
+open "fanyi://correct?text=..."             # 指定模式
+```
+
+## 設定
+
+`~/.config/fanyi/config`（有 `$XDG_CONFIG_HOME` 就用它）。第一次啟動會寫入預設值，之後不會覆蓋。
+格式同 ghostty：`key = value`，`#` 開頭是註解。存檔後下次按快捷鍵自動套用。
+
+```ini
+hotkey = option+space
+model = claude-haiku-5-5      # 要品質可換 claude-sonnet-5-5 / claude-opus-5-5
+effort = low
+prewarm = true                # 常駐暖好的 claude 行程（~165MB）
+grab-selection = true
+on-accept = paste             # paste | copy
+modes = translate, correct    # 對應 modes/<name>.md，第一個是預設
+font-size = 14
+width = 680
+# claude = ~/.local/bin/claude
+# node = /opt/homebrew/bin/node
+```
+
+模式就是 `~/.config/fanyi/modes/<name>.md`，內容是給 Claude 的指示。新增一個檔案、加進 `modes =` 就多一個模式，例如 `modes/polite-en.md`：
+
+```markdown
+Rewrite the text as a short, polite English message to a colleague.
+```
+
+## 架構
+
+```
+Fanyi.app (Swift/AppKit)                       sidecar (Node, Agent SDK)
+├─ Carbon 全域快捷鍵                            ├─ prewarm() 一個 spare claude 行程
+├─ 非啟用的 NSPanel（原 app 保持在前景）  ⇄ JSON ├─ claim() → 串流 text_delta
+├─ AX / ⌘C 抓選取、⌘V 貼回                lines  ├─ message_stop 就回 done（不等 CLI 收尾）
+└─ 讀 ~/.config/fanyi                           └─ 用完立刻 park 下一個 spare
+```
+
+- `Sources/` — Swift app（`Panel.swift` UI、`Bridge.swift` sidecar 通訊、`System.swift` 選取/貼上、`Hotkey.swift`、`Config.swift`）
+- `sidecar/index.mjs` — Agent SDK：`tools: []`、`settingSources: []`、`strictMcpConfig`、`persistSession: false`、thinking 關閉，純文字進出
+- `defaults/` — 第一次啟動寫到 `~/.config/fanyi/` 的預設檔
+- Log：`~/Library/Logs/fanyi.log`（menu bar → Show Log）
+
+npm 安裝時用 `--omit=optional` 跳過 SDK 內建的 400MB claude binary，直接用你裝好的 `claude`；app 大小約 70MB（大多是 node_modules）。
