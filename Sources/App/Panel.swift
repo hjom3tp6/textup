@@ -52,6 +52,10 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private var notice: String?
     /// Enter / ⌘↵ pressed while the result is still streaming: accept when it's done (value = copyOnly).
     private var pendingAccept: Bool?
+    /// Size the user dragged the panel to; nil = auto-fit to content. Kept until ⌘0 or app quit.
+    private var userSize: NSSize?
+    /// ⌘+ / ⌘- font-size offset for this app session.
+    private var zoom: CGFloat = 0
 
     private let pad: CGFloat = 16
 
@@ -59,7 +63,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         self.config = config
         self.bridge = bridge
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: config.width, height: 120),
-                      styleMask: [.borderless, .nonactivatingPanel, .fullSizeContentView],
+                      styleMask: [.borderless, .resizable, .nonactivatingPanel, .fullSizeContentView],
                       backing: .buffered, defer: false)
         super.init()
         setupWindow()
@@ -71,8 +75,24 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     func apply(config: Config) {
         self.config = config
         modeIndex = min(modeIndex, config.modes.count - 1)
+        applyFont()
+    }
+
+    private func applyFont() {
         input.font = font
-        output.font = font
+        input.typingAttributes = [.font: font, .foregroundColor: NSColor.labelColor]
+        input.setValue(NSAttributedString(string: "貼上就翻譯，或打字後按 Enter", attributes: [
+            .foregroundColor: NSColor.placeholderTextColor, .font: font,
+        ]), forKey: "placeholderAttributedString")
+        if let ts = output.textStorage, ts.length > 0 {
+            ts.addAttributes([.font: font, .paragraphStyle: outputStyle], range: NSRange(location: 0, length: ts.length))
+        }
+        if panel.isVisible { relayout() }
+    }
+
+    private func setZoom(_ z: CGFloat) {
+        zoom = max(10 - config.fontSize, min(z, 32 - config.fontSize))
+        applyFont()
     }
 
     // MARK: show / hide
@@ -189,8 +209,11 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
                 result += text
                 output.textStorage?.append(NSAttributedString(string: text, attributes: outputAttrs(.labelColor)))
             }
+            // Follow the stream only if the reader hasn't scrolled up to read earlier paragraphs.
+            let visible = outputScroll.documentVisibleRect
+            let following = visible.maxY >= output.frame.height - visible.height * 0.25
             relayout()
-            output.scrollToEndOfDocument(nil)
+            if following { output.scrollToEndOfDocument(nil) }
         case let .done(id, ms, warm):
             guard id == activeId else { return }
             state = .done
@@ -242,6 +265,12 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         if panel.isVisible { hide() }
     }
 
+    func windowDidResize(_ notification: Notification) {
+        guard panel.inLiveResize else { return } // our own setFrame calls also land here
+        userSize = panel.frame.size
+        relayout()
+    }
+
     private func keyEquivalent(_ e: NSEvent) -> Bool {
         let flags = e.modifierFlags.intersection(.deviceIndependentFlagsMask)
         guard flags.contains(.command) else { return false }
@@ -255,6 +284,14 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         case "a": action = #selector(NSText.selectAll(_:))
         case "z": action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
         case "w": hide(); return true
+        case "=", "+": setZoom(zoom + 1); return true
+        case "-": setZoom(zoom - 1); return true
+        case "0":
+            userSize = nil
+            setZoom(0)
+            position()
+            relayout()
+            return true
         default:
             if let n = Int(key), n >= 1, n <= 9 { selectMode(n - 1); return true }
             action = nil
@@ -265,7 +302,14 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     // MARK: layout
 
-    private var font: NSFont { .systemFont(ofSize: config.fontSize) }
+    private var font: NSFont { .systemFont(ofSize: config.fontSize + zoom) }
+
+    /// Looser lines so a whole translated article stays readable (paragraphs are already split by blank lines).
+    private var outputStyle: NSParagraphStyle {
+        let p = NSMutableParagraphStyle()
+        p.lineHeightMultiple = 1.25
+        return p
+    }
     private var shortModel: String { config.model.replacingOccurrences(of: "claude-", with: "") }
 
     private func setupWindow() {
@@ -278,6 +322,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         panel.isOpaque = false
         panel.hasShadow = true
         panel.delegate = self
+        panel.minSize = NSSize(width: 360, height: 160)
         panel.onKeyEquivalent = { [weak self] e in self?.keyEquivalent(e) ?? false }
 
         let effect = NSVisualEffectView()
@@ -306,9 +351,8 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         setupTextView(input, in: inputScroll, editable: true)
         input.onPaste = { [weak self] in self?.run() }
         setupTextView(output, in: outputScroll, editable: false)
-        input.setValue(NSAttributedString(string: "貼上就翻譯，或打字後按 Enter", attributes: [
-            .foregroundColor: NSColor.placeholderTextColor, .font: font,
-        ]), forKey: "placeholderAttributedString")
+        output.defaultParagraphStyle = outputStyle
+        applyFont()
     }
 
     private func setupTextView(_ tv: NSTextView, in scroll: NSScrollView, editable: Bool) {
@@ -341,7 +385,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     private func outputAttrs(_ color: NSColor) -> [NSAttributedString.Key: Any] {
-        [.font: font, .foregroundColor: color]
+        [.font: font, .foregroundColor: color, .paragraphStyle: outputStyle]
     }
 
     private func setOutput(_ s: String, color: NSColor) {
@@ -359,13 +403,15 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         guard let vf = screen?.visibleFrame else { return }
-        let top = vf.maxY - vf.height * 0.2
-        panel.setFrame(NSRect(x: vf.midX - config.width / 2, y: top - panel.frame.height,
-                              width: config.width, height: panel.frame.height), display: false)
+        let w = min(userSize?.width ?? config.width, vf.width)
+        let h = min(userSize?.height ?? panel.frame.height, vf.height)
+        // Top sits 20% down the screen, but a tall (user-sized) panel moves up so it stays on screen.
+        let y = max(vf.minY, vf.maxY - vf.height * 0.2 - h)
+        panel.setFrame(NSRect(x: vf.midX - w / 2, y: y, width: w, height: h), display: false)
     }
 
     private func relayout() {
-        let w = config.width
+        let w = userSize?.width ?? config.width
         let inner = w - pad * 2
         let lineH = ceil(NSLayoutManager().defaultLineHeight(for: font))
         let maxScreen = (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
@@ -378,18 +424,28 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         status.frame = NSRect(x: pad + inner * 0.7, y: y, width: inner * 0.3, height: 15)
         y += 15 + 10
 
-        let inH = min(textHeight(input, width: inner), lineH * 8)
+        let showOutput = state != .idle
+        let footerH: CGFloat = 15 + 10
+        let inText = textHeight(input, width: inner)
+        let inH: CGFloat
+        if let size = userSize {
+            // Fixed size: the input gets at most 30% of the free space (all of it when idle), the output fills the rest.
+            let free = max(lineH * 2, size.height - y - 12 - footerH - (showOutput ? 1 + 12 + 12 : 0))
+            inH = showOutput ? min(inText, max(lineH * 2, free * 0.3)) : free
+        } else {
+            inH = min(inText, lineH * 8)
+        }
         inputScroll.frame = NSRect(x: pad, y: y, width: inner, height: inH)
         y += inH + 12
 
-        let showOutput = state != .idle
         separator.isHidden = !showOutput
         outputScroll.isHidden = !showOutput
         if showOutput {
             separator.frame = NSRect(x: pad, y: y, width: inner, height: 1)
             y += 1 + 12
-            let maxOut = max(lineH * 4, maxScreen * 0.6 - y)
-            let outH = min(textHeight(output, width: inner), maxOut)
+            let outText = textHeight(output, width: inner)
+            let outH = userSize.map { max(lineH * 2, $0.height - y - 12 - footerH) }
+                ?? min(outText, max(lineH * 4, maxScreen * 0.6 - y))
             outputScroll.frame = NSRect(x: pad, y: y, width: inner, height: outH)
             y += outH + 12
         }
@@ -397,10 +453,12 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         footer.stringValue = footerText()
         footer.textColor = notice == nil ? .tertiaryLabelColor : .systemOrange
         footer.frame = NSRect(x: pad, y: y, width: inner, height: 15)
-        y += 15 + 10
+        y += footerH
 
         let f = panel.frame
-        panel.setFrame(NSRect(x: f.minX, y: f.maxY - y, width: w, height: y), display: true)
+        if !panel.inLiveResize {
+            panel.setFrame(NSRect(x: f.minX, y: f.maxY - y, width: w, height: y), display: true)
+        }
         root.frame = NSRect(x: 0, y: 0, width: w, height: y)
     }
 
@@ -423,7 +481,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let accept = config.onAccept == "paste" ? "貼上" : "複製"
         let tab = config.modes.count > 1 ? "   ⇥ 切換模式" : ""
         if state == .done || state == .running, isCurrentResult() {
-            return "↵ \(accept)   ⌘↵ 複製\(tab)   esc 關閉"
+            return "↵ \(accept)   ⌘↵ 複製\(tab)   ⌘± 字級   esc 關閉"
         }
         return "⌘V 貼上即翻譯   ↵ 執行   ⇧↵ 換行\(tab)   esc 關閉"
     }
