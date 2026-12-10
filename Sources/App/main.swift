@@ -9,9 +9,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var loginItem: NSMenuItem!
     private var hotkeyError: String?
+    private let control = ControlServer()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        Config.installDefaults()
+        Config.installDefaults(from: Bundle.main.resourceURL)
         reloadIfNeeded(force: true)
         bridge = Bridge(config: config)
         panel = PanelController(config: config, bridge: bridge)
@@ -31,10 +32,108 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSWorkspace.shared.notificationCenter.addObserver(
             forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
         ) { [weak self] _ in self?.bridge.warm() }
+
+        control.onRequest = { [weak self] req, client in self?.handle(req, client) }
+        if let e = control.start() { bridge.note("control socket: \(e)") }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        control.stop()
         bridge.stop()
+    }
+
+    // MARK: CLI (see IPC.swift for the protocol)
+
+    private func handle(_ req: [String: Any], _ c: ControlServer.Client) {
+        let cmd = req["cmd"] as? String ?? ""
+        switch cmd {
+        case "ping":
+            c.ok(["pid": Int(ProcessInfo.processInfo.processIdentifier), "version": Self.version])
+        case "status":
+            if reloadIfNeeded() { applyConfig() }
+            bridge.status { [weak self] s in
+                guard let self else { return }
+                var sidecar: [String: Any] = ["running": self.bridge.isRunning]
+                if let pid = self.bridge.pid { sidecar["pid"] = Int(pid) }
+                if let s {
+                    sidecar["spare"] = s.spare
+                    sidecar["runs"] = s.runs
+                    if let claude = s.claude { sidecar["claude"] = claude }
+                }
+                c.ok([
+                    "pid": Int(ProcessInfo.processInfo.processIdentifier),
+                    "version": Self.version,
+                    "hotkey": self.config.hotkey,
+                    "hotkeyError": self.hotkeyError ?? NSNull(),
+                    "model": self.config.model,
+                    "effort": self.config.effort,
+                    "modes": self.config.modes.map(\.name),
+                    "warnings": self.config.warnings,
+                    "accessibility": SystemIO.trusted,
+                    "loginItem": SMAppService.mainApp.status == .enabled,
+                    "sidecar": sidecar,
+                ])
+            }
+        case "run":
+            if reloadIfNeeded() { applyConfig() }
+            let text = (req["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { return c.fail("沒有文字") }
+            let system: String
+            if let p = req["prompt"] as? String, !p.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                system = p
+            } else if let name = req["mode"] as? String, !name.isEmpty {
+                guard let p = config.modes.first(where: { $0.name == name })?.prompt ?? Config.readMode(name) else {
+                    return c.fail("找不到模式 \(name)（\(Config.modeFile(name).path)）")
+                }
+                system = p
+            } else {
+                system = config.modes[0].prompt
+            }
+            let id = bridge.run(system: system, text: text) { e in
+                switch e {
+                case let .delta(_, t): c.send(["type": "delta", "text": t])
+                case let .done(_, ms, warm): c.send(["type": "done", "ms": ms, "warm": warm])
+                case let .error(_, m): c.fail(m)
+                }
+            }
+            c.onClose = { [weak self] in self?.bridge.cancel(id: id) }
+        case "show":
+            if reloadIfNeeded() { applyConfig() }
+            panel.show(prefill: req["text"] as? String, source: nil, mode: req["mode"] as? String)
+            c.ok()
+        case "hide":
+            panel.hide()
+            c.ok()
+        case "toggle":
+            hotkeyPressed()
+            c.ok()
+        case "reload":
+            reloadIfNeeded(force: true)
+            applyConfig()
+            c.ok(["warnings": config.warnings])
+        case "restart-sidecar":
+            bridge.restart()
+            c.ok()
+        case "login-item":
+            let svc = SMAppService.mainApp
+            if let enable = req["enable"] as? Bool, enable != (svc.status == .enabled) {
+                do {
+                    if enable { try svc.register() } else { try svc.unregister() }
+                } catch {
+                    return c.fail("Launch at Login 設定失敗：\(error.localizedDescription)")
+                }
+            }
+            c.ok(["enabled": svc.status == .enabled])
+        case "quit":
+            c.ok()
+            DispatchQueue.main.async { NSApp.terminate(nil) }
+        default:
+            c.fail("不認得的指令 \(cmd)")
+        }
+    }
+
+    static var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
 
     /// fanyi://?text=...  (or fanyi://translate?text=... to pick a mode)

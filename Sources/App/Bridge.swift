@@ -8,7 +8,19 @@ final class Bridge {
         case error(Int, String)
     }
 
+    /// Sidecar status, as reported by the sidecar (nil when it isn't running).
+    struct Status {
+        let spare: String   // ready | warming | none
+        let runs: Int
+        let claude: String?
+    }
+
+    /// Events for runs started without a handler (the panel).
     var onEvent: ((Event) -> Void)?
+
+    private var handlers: [Int: (Event) -> Void] = [:]
+    private var statusWaiters: [(Status?) -> Void] = []
+    private var nextExternalId = 1_000_000
 
     private var proc: Process?
     private var stdin: FileHandle?
@@ -91,7 +103,37 @@ final class Bridge {
         write(["type": "run", "id": id, "system": system, "text": text])
     }
 
-    func cancel(id: Int) { write(["type": "cancel", "id": id]) }
+    /// Runs with its own event handler (CLI requests). Returns the run id, for cancel(id:).
+    @discardableResult
+    func run(system: String, text: String, handler: @escaping (Event) -> Void) -> Int {
+        nextExternalId += 1
+        let id = nextExternalId
+        handlers[id] = handler
+        run(id: id, system: system, text: text)
+        return id
+    }
+
+    var isRunning: Bool { proc != nil }
+    var pid: Int32? { proc?.processIdentifier }
+
+    /// Asks the sidecar for its state; calls back with nil if it doesn't answer within a second.
+    func status(_ done: @escaping (Status?) -> Void) {
+        guard proc != nil else { return done(nil) }
+        statusWaiters.append(done)
+        if statusWaiters.count == 1 { write(["type": "status"]) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.finishStatus(nil) }
+    }
+
+    private func finishStatus(_ s: Status?) {
+        let waiters = statusWaiters
+        statusWaiters = []
+        waiters.forEach { $0(s) }
+    }
+
+    func cancel(id: Int) {
+        handlers[id] = nil
+        write(["type": "cancel", "id": id])
+    }
 
     /// Make sure a spare is parked (e.g. after wake from sleep).
     func warm() { write(["type": "warm"]) }
@@ -113,21 +155,43 @@ final class Bridge {
             let line = buffer.subdata(in: buffer.startIndex..<nl)
             buffer.removeSubrange(buffer.startIndex...nl)
             guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
-                  let type = obj["type"] as? String, let id = obj["id"] as? Int else { continue }
+                  let type = obj["type"] as? String else { continue }
+            if type == "status" {
+                finishStatus(Status(spare: obj["spare"] as? String ?? "none", runs: obj["runs"] as? Int ?? 0,
+                                    claude: obj["claude"] as? String))
+                continue
+            }
+            guard let id = obj["id"] as? Int else { continue }
             switch type {
-            case "delta": onEvent?(.delta(id, obj["text"] as? String ?? ""))
-            case "done": onEvent?(.done(id, obj["ms"] as? Int ?? 0, obj["warm"] as? Bool ?? false))
-            case "error": onEvent?(.error(id, obj["message"] as? String ?? "unknown error"))
+            case "delta": dispatch(.delta(id, obj["text"] as? String ?? ""), id: id)
+            case "done": dispatch(.done(id, obj["ms"] as? Int ?? 0, obj["warm"] as? Bool ?? false), id: id)
+            case "error": dispatch(.error(id, obj["message"] as? String ?? "unknown error"), id: id)
             default: break
             }
         }
     }
 
+    private func dispatch(_ e: Event, id: Int) {
+        guard let h = handlers[id] else { return onEvent?(e) ?? () }
+        if case .delta = e {} else { handlers[id] = nil }
+        h(e)
+    }
+
+    /// Fails every in-flight handler run (sidecar died / couldn't start).
+    private func failHandlers(_ msg: String) {
+        let hs = handlers
+        handlers = [:]
+        for (id, h) in hs { h(.error(id, msg)) }
+    }
+
     private func exited() {
         proc = nil
         stdin = nil
+        finishStatus(nil)
+        let msg = "sidecar 結束了，詳見 ~/Library/Logs/fanyi.log"
+        failHandlers(msg)
         guard !stopping else { return }
-        onEvent?(.error(-1, "sidecar 結束了，詳見 ~/Library/Logs/fanyi.log"))
+        onEvent?(.error(-1, msg))
         restarts += 1
         if restarts <= 5 {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(restarts)) { self.start() }
@@ -140,6 +204,7 @@ final class Bridge {
 
     private func fail(_ msg: String) {
         log?.write(Data("[app] \(msg)\n".utf8))
+        failHandlers(msg)
         onEvent?(.error(-1, msg))
     }
 

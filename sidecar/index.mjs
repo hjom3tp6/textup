@@ -3,8 +3,9 @@
 //
 // in : {"type":"config","model","effort","prewarm","claude"}
 //      {"type":"run","id","system","text"}
-//      {"type":"cancel","id"}
+//      {"type":"cancel","id"} {"type":"warm"} {"type":"status"}
 // out: {"type":"delta","id","text"} {"type":"done","id","ms","warm"} {"type":"error","id","message"}
+//      {"type":"status","spare":"ready|warming|none","runs","claude"}
 
 import { query, prewarm } from '@anthropic-ai/claude-agent-sdk';
 import { createInterface } from 'node:readline';
@@ -92,10 +93,11 @@ function warmUp() {
   } catch (e) {
     return log('prewarm skipped:', e.message);
   }
-  const s = { key: spareKey(), born: Date.now(), taken: false, p: prewarm({ options }) };
+  const s = { key: spareKey(), born: Date.now(), taken: false, ready: false, p: prewarm({ options }) };
   spare = s;
   s.p.then(
     (sp) => {
+      s.ready = true;
       log('spare ready in', Date.now() - s.born, 'ms');
       // A parked spare can die (sleep, logout). Replace it, unless it was claimed.
       sp.claimed.catch((e) => {
@@ -256,6 +258,9 @@ rl.on('line', (line) => {
     cancel(msg.id);
   } else if (msg.type === 'warm') {
     warmUp();
+  } else if (msg.type === 'status') {
+    const state = !spare ? 'none' : spare.ready ? 'ready' : 'warming';
+    send({ type: 'status', spare: state, runs: runs.size, claude: claudePath() ?? null });
   }
 });
 

@@ -25,7 +25,7 @@
 ## 安裝
 
 ```bash
-make install     # build → ~/Applications/Fanyi.app → 啟動
+make install     # build → ~/Applications/Fanyi.app → 啟動，並把 CLI 連到 ~/.local/bin/fanyi
 ```
 
 第一次啟動：
@@ -56,19 +56,53 @@ open "fanyi://?text=hello%20world"          # 預設模式
 open "fanyi://correct?text=..."             # 指定模式
 ```
 
+## CLI
+
+`fanyi` 放在 app bundle 裡（`Fanyi.app/Contents/Helpers/fanyi`），`make install` 會 symlink 到 `~/.local/bin/fanyi`。
+控制類指令透過 unix socket（`~/Library/Application Support/fanyi/fanyi.sock`）和執行中的 app 溝通，所以 `fanyi run` 會用 app 暖好的 claude 行程，一樣快；設定類指令直接改 `~/.config/fanyi/`，app 在跑就立刻套用。
+
+```bash
+fanyi run "今天天氣很好"                 # 結果串流到 stdout（app 沒開會自動啟動）
+pbpaste | fanyi run -m correct           # 從 stdin 讀
+fanyi run -p "Rewrite as a haiku" "..."  # 臨時指示，不用建模式
+fanyi run --json "..."                   # {"text","ms","warm"}
+fanyi open "hello"                       # 打開視窗並翻譯；toggle / hide 開關視窗
+
+fanyi status                             # app、sidecar（spare 是否暖好）、權限、警告
+fanyi start | stop | restart [--sidecar]
+fanyi login-item on|off
+fanyi logs -f
+
+fanyi config                             # 所有設定的實際值（標出哪些是預設）
+fanyi config set model claude-sonnet-5-5 # 會驗證值、保留檔案裡的註解
+fanyi config unset model
+fanyi config edit | check | reload | path
+
+fanyi mode                               # 列出模式，* = 預設
+fanyi mode add polite-en "Rewrite the text as a short, polite English message."
+fanyi mode default polite-en
+fanyi mode edit | show | rm | enable | disable NAME
+```
+
+`--json` 適用 status / config / mode ls / run / version。`fanyi status` 在 app 沒執行時 exit 3。
+
 ## 設定
 
 `~/.config/fanyi/config`（有 `$XDG_CONFIG_HOME` 就用它）。第一次啟動會寫入預設值，之後不會覆蓋。
-格式同 ghostty：`key = value`，`#` 開頭是註解。存檔後下次按快捷鍵自動套用。
+格式同 ghostty：`key = value`，`#` 開頭的整行是註解（不支援行尾註解，`#` 後面會被當成值）。存檔後下次按快捷鍵自動套用，或用 `fanyi config set` 改。
 
 ```ini
 hotkey = option+space
-model = claude-haiku-5-5      # 要品質可換 claude-sonnet-5-5 / claude-opus-5-5
+# 要品質可換 claude-sonnet-5-5 / claude-opus-5-5
+model = claude-haiku-5-5
 effort = low
-prewarm = true                # 常駐暖好的 claude 行程（~165MB）
+# 常駐暖好的 claude 行程（~165MB）
+prewarm = true
 grab-selection = true
-on-accept = paste             # paste | copy
-modes = translate, correct    # 對應 modes/<name>.md，第一個是預設
+# paste | copy
+on-accept = paste
+# 對應 modes/<name>.md，第一個是預設
+modes = translate, correct
 font-size = 14
 width = 680
 # claude = ~/.local/bin/claude
@@ -89,9 +123,13 @@ Fanyi.app (Swift/AppKit)                       sidecar (Node, Agent SDK)
 ├─ 非啟用的 NSPanel（原 app 保持在前景）  ⇄ JSON ├─ claim() → 串流 text_delta
 ├─ AX / ⌘C 抓選取、⌘V 貼回                lines  ├─ message_stop 就回 done（不等 CLI 收尾）
 └─ 讀 ~/.config/fanyi                           └─ 用完立刻 park 下一個 spare
+        ⇅ unix socket (JSON lines)
+fanyi CLI（run / open / status / config / mode …）
 ```
 
-- `Sources/` — Swift app（`Panel.swift` UI、`Bridge.swift` sidecar 通訊、`System.swift` 選取/貼上、`Hotkey.swift`、`Config.swift`）
+- `Sources/App/` — Swift app（`Panel.swift` UI、`Bridge.swift` sidecar 通訊、`ControlServer.swift` CLI 用的 socket、`System.swift` 選取/貼上）
+- `Sources/CLI/` — `fanyi` CLI
+- `Sources/Shared/` — app 和 CLI 共用（`Config.swift`、`Hotkey.swift`、`IPC.swift` socket 協定）
 - `sidecar/index.mjs` — Agent SDK：`tools: []`、`settingSources: []`、`strictMcpConfig`、`persistSession: false`、thinking 關閉，純文字進出
 - `defaults/` — 第一次啟動寫到 `~/.config/fanyi/` 的預設檔
 - Log：`~/Library/Logs/fanyi.log`（menu bar → Show Log）
