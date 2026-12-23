@@ -25,6 +25,7 @@ const BASE_PROMPT = [
 
 const WORKDIR = join(homedir(), 'Library', 'Caches', 'fanyi');
 const SPARE_MAX_AGE_MS = 20 * 60_000; // recycle idle spares (stale auth after sleep, CLI updates)
+const SPARE_REFRESH_MS = 18 * 60_000; // swap an idle spare before it expires, so the next run is still warm
 const RUN_TIMEOUT_MS = 90_000;
 
 mkdirSync(WORKDIR, { recursive: true });
@@ -99,6 +100,12 @@ function warmUp() {
   }
   const s = { key: spareKey(), born: Date.now(), taken: false, ready: false, p: prewarm({ options }) };
   spare = s;
+  setTimeout(() => {
+    // Mid-run, leave it: the run parks a fresh spare when it ends.
+    if (spare !== s || runs.size) return;
+    dropSpare();
+    warmUp();
+  }, SPARE_REFRESH_MS).unref();
   s.p.then(
     (sp) => {
       s.ready = true;

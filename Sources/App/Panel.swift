@@ -20,6 +20,15 @@ private final class InputTextView: NSTextView {
     }
 }
 
+/// Always overlay scrollers. The legacy style (default with a mouse) takes ~15pt from the text width, so lines
+/// wrapped for the full width got clipped. AppKit resets the property, hence the override.
+private final class OverlayScrollView: NSScrollView {
+    override var scrollerStyle: NSScroller.Style {
+        get { .overlay }
+        set { super.scrollerStyle = .overlay }
+    }
+}
+
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
@@ -33,9 +42,9 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private let status = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let separator = NSBox()
-    private let inputScroll = NSScrollView()
+    private let inputScroll = OverlayScrollView()
     private let input = InputTextView()
-    private let outputScroll = NSScrollView()
+    private let outputScroll = OverlayScrollView()
     private let output = NSTextView()
 
     private var config: Config
@@ -57,11 +66,19 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     /// ⌘+ / ⌘- font-size offset for this app session.
     private var zoom: CGFloat = 0
 
+    /// Auto width for the current text, picked when a run starts (never while streaming, so lines don't reflow).
+    private var autoWidth: CGFloat
+    /// The last finished translation, to show it again without another run.
+    private struct Finished { let text, mode, prompt, model, effort, result: String }
+    private var last: Finished?
+
     private let pad: CGFloat = 16
+    private let maxInputLines: CGFloat = 8
 
     init(config: Config, bridge: Bridge) {
         self.config = config
         self.bridge = bridge
+        autoWidth = config.width
         panel = Panel(contentRect: NSRect(x: 0, y: 0, width: config.width, height: 120),
                       styleMask: [.borderless, .resizable, .nonactivatingPanel, .fullSizeContentView],
                       backing: .buffered, defer: false)
@@ -108,6 +125,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         self.notice = notice ?? config.warnings.first
         input.string = prefill ?? ""
         output.string = ""
+        autoWidth = currentInput.isEmpty ? config.width : fittingWidth(currentInput)
         position()
         relayout()
         panel.makeKeyAndOrderFront(nil)
@@ -138,9 +156,17 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private var currentInput: String { input.string.trimmingCharacters(in: .whitespacesAndNewlines) }
 
-    private func run() {
+    /// Same text, mode and settings as the last result: shows that one, unless `fresh`.
+    private func run(fresh: Bool = false) {
         let text = currentInput
         guard !text.isEmpty, config.modes.indices.contains(modeIndex) else { return }
+        // Already on screen: only grow, a panel that shrinks under the cursor is distracting.
+        autoWidth = max(autoWidth, fittingWidth(text))
+        let mode = config.modes[modeIndex]
+        if !fresh, let l = last, l.text == text, l.mode == mode.name, l.prompt == mode.prompt,
+           l.model == config.model, l.effort == config.effort {
+            return showFinished(l)
+        }
         cancelRun()
         runId += 1
         activeId = runId
@@ -153,7 +179,32 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         started = Date()
         setOutput("…", color: .tertiaryLabelColor)
         relayout()
-        bridge.run(id: runId, system: config.modes[modeIndex].prompt, text: text)
+        output.scrollToBeginningOfDocument(nil)
+        bridge.run(id: runId, system: mode.prompt, text: text)
+    }
+
+    private func showFinished(_ l: Finished) {
+        cancelRun()
+        lastInput = l.text
+        lastMode = modeIndex
+        result = l.result
+        state = .done
+        pendingAccept = nil
+        notice = nil
+        status.stringValue = "上次結果"
+        setOutput(result, color: .labelColor)
+        relayout()
+        output.scrollToBeginningOfDocument(nil)
+    }
+
+    /// ↑ in an empty input box: bring back the last text and its result.
+    private func recallLast() {
+        guard let l = last else { return }
+        if let i = config.modes.firstIndex(where: { $0.name == l.mode }) { modeIndex = i }
+        input.string = l.text
+        input.setSelectedRange(NSRange(location: (l.text as NSString).length, length: 0))
+        autoWidth = max(autoWidth, fittingWidth(l.text))
+        showFinished(l)
     }
 
     private func cancelRun() {
@@ -164,6 +215,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private func accept(copyOnly: Bool) {
         if state == .running, isCurrentResult() {
             pendingAccept = copyOnly
+            relayout() // the footer says it's queued
             return
         }
         let text = result.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -173,6 +225,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         if wantPaste && !SystemIO.trusted {
             SystemIO.promptAccessibility()
             notice = "已複製。自動貼上需要 System Settings → Privacy & Security → Accessibility 允許 Fanyi"
+            autoWidth = max(autoWidth, config.width) // room for the notice
             relayout()
             return
         }
@@ -209,15 +262,16 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
                 result += text
                 output.textStorage?.append(NSAttributedString(string: text, attributes: outputAttrs(.labelColor)))
             }
-            // Follow the stream only if the reader hasn't scrolled up to read earlier paragraphs.
-            let visible = outputScroll.documentVisibleRect
-            let following = visible.maxY >= output.frame.height - visible.height * 0.25
-            relayout()
-            if following { output.scrollToEndOfDocument(nil) }
+            relayout() // no auto-scroll: long text is read from the top while the rest streams in
         case let .done(id, ms, warm):
             guard id == activeId else { return }
             state = .done
             activeId = nil
+            if config.modes.indices.contains(lastMode) {
+                let m = config.modes[lastMode]
+                last = Finished(text: lastInput, mode: m.name, prompt: m.prompt,
+                                model: config.model, effort: config.effort, result: result)
+            }
             status.stringValue = "\(shortModel) · \(String(format: "%.2fs", Double(ms) / 1000))\(warm ? "" : " cold")"
             relayout()
             if let copyOnly = pendingAccept {
@@ -226,7 +280,12 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
             }
         case let .error(id, message):
             guard id == activeId || id == -1 else { return }
-            if id == -1 && state != .running { notice = message; relayout(); return }
+            if id == -1 && state != .running {
+                notice = message
+                autoWidth = max(autoWidth, config.width)
+                relayout()
+                return
+            }
             state = .failed
             activeId = nil
             pendingAccept = nil
@@ -249,6 +308,10 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         case #selector(NSResponder.insertBacktab(_:)):
             cycleMode(-1)
             return true
+        case #selector(NSResponder.moveUp(_:)):
+            guard textView === input, input.string.isEmpty, last != nil else { return false }
+            recallLast()
+            return true
         case #selector(NSResponder.cancelOperation(_:)):
             hide()
             return true
@@ -258,6 +321,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     func textDidChange(_ notification: Notification) {
+        if !isCurrentResult() { pendingAccept = nil } // edited after Enter: don't paste the old text's result
         relayout()
     }
 
@@ -284,6 +348,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         case "a": action = #selector(NSText.selectAll(_:))
         case "z": action = flags.contains(.shift) ? Selector(("redo:")) : Selector(("undo:"))
         case "w": hide(); return true
+        case "r": run(fresh: true); return true
         case "=", "+": setZoom(zoom + 1); return true
         case "-": setZoom(zoom - 1); return true
         case "0":
@@ -394,16 +459,39 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private func textHeight(_ tv: NSTextView, width: CGFloat) -> CGFloat {
         guard let lm = tv.layoutManager, let tc = tv.textContainer else { return 0 }
-        tc.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        // Resize the views, not just the container: the container tracks the text view, and a mismatch makes it
+        // snap back during layout, which drops the layout and measures as a single line.
+        if let scroll = tv.enclosingScrollView, scroll.frame.width != width {
+            scroll.setFrameSize(NSSize(width: width, height: scroll.frame.height))
+        }
+        if tv.frame.width != width { tv.setFrameSize(NSSize(width: width, height: tv.frame.height)) }
+        if tc.containerSize.width != width {
+            tc.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        }
         lm.ensureLayout(for: tc)
         return max(ceil(lm.usedRect(for: tc).height), ceil(lm.defaultLineHeight(for: font)))
+    }
+
+    /// Narrow when the text and its translation should each fit on one line, wide when the input would
+    /// overflow its box at the configured width, the configured width otherwise.
+    private func fittingWidth(_ text: String) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        let cjk = text.unicodeScalars.filter { (0x2E80...0x9FFF).contains($0.value) || (0xAC00...0xD7AF).contains($0.value) }.count
+        // Chinese → English comes out roughly 1.6x as wide.
+        let growth: CGFloat = cjk * 3 > text.count ? 1.6 : 1
+        let widths = text.components(separatedBy: .newlines).map { ($0 as NSString).size(withAttributes: attrs).width }
+        let narrow = min(440, config.width)
+        if (widths.max() ?? 0) * growth <= narrow - pad * 2 { return narrow }
+        let inner = max(config.width - pad * 2, 1)
+        let lines = widths.reduce(CGFloat(0)) { $0 + max(1, ceil($1 / inner)) }
+        return lines > maxInputLines ? max(860, config.width) : config.width
     }
 
     private func position() {
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main
         guard let vf = screen?.visibleFrame else { return }
-        let w = min(userSize?.width ?? config.width, vf.width)
+        let w = min(userSize?.width ?? autoWidth, vf.width)
         let h = min(userSize?.height ?? panel.frame.height, vf.height)
         // Top sits 20% down the screen, but a tall (user-sized) panel moves up so it stays on screen.
         let y = max(vf.minY, vf.maxY - vf.height * 0.2 - h)
@@ -411,17 +499,18 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     }
 
     private func relayout() {
-        let w = userSize?.width ?? config.width
+        let vf = (panel.screen ?? NSScreen.main)?.visibleFrame ?? NSRect(x: 0, y: 0, width: 1280, height: 800)
+        let w = userSize?.width ?? min(autoWidth, vf.width)
         let inner = w - pad * 2
         let lineH = ceil(NSLayoutManager().defaultLineHeight(for: font))
-        let maxScreen = (panel.screen ?? NSScreen.main)?.visibleFrame.height ?? 800
         var y: CGFloat = 12
 
         header.attributedStringValue = modesLabel()
         if state == .running { status.stringValue = "\(shortModel) · …" }
         if state == .idle { status.stringValue = shortModel }
-        header.frame = NSRect(x: pad, y: y, width: inner * 0.7, height: 15)
-        status.frame = NSRect(x: pad + inner * 0.7, y: y, width: inner * 0.3, height: 15)
+        let headerW = min(ceil(header.attributedStringValue.size().width) + 6, inner * 0.7)
+        header.frame = NSRect(x: pad, y: y, width: headerW, height: 15)
+        status.frame = NSRect(x: pad + headerW, y: y, width: inner - headerW, height: 15)
         y += 15 + 10
 
         let showOutput = state != .idle
@@ -433,7 +522,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
             let free = max(lineH * 2, size.height - y - 12 - footerH - (showOutput ? 1 + 12 + 12 : 0))
             inH = showOutput ? min(inText, max(lineH * 2, free * 0.3)) : free
         } else {
-            inH = min(inText, lineH * 8)
+            inH = min(inText, lineH * maxInputLines)
         }
         inputScroll.frame = NSRect(x: pad, y: y, width: inner, height: inH)
         y += inH + 12
@@ -445,19 +534,21 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
             y += 1 + 12
             let outText = textHeight(output, width: inner)
             let outH = userSize.map { max(lineH * 2, $0.height - y - 12 - footerH) }
-                ?? min(outText, max(lineH * 4, maxScreen * 0.6 - y))
+                ?? min(outText, max(lineH * 4, vf.height * 0.78 - y - 12 - footerH)) // the top sits 20% down
             outputScroll.frame = NSRect(x: pad, y: y, width: inner, height: outH)
             y += outH + 12
         }
 
         footer.stringValue = footerText()
-        footer.textColor = notice == nil ? .tertiaryLabelColor : .systemOrange
+        footer.textColor = notice != nil ? .systemOrange : pendingAccept != nil ? .labelColor : .tertiaryLabelColor
         footer.frame = NSRect(x: pad, y: y, width: inner, height: 15)
         y += footerH
 
         let f = panel.frame
         if !panel.inLiveResize {
-            panel.setFrame(NSRect(x: f.minX, y: f.maxY - y, width: w, height: y), display: true)
+            // A width change grows both ways, but stays on screen.
+            let x = w == f.width ? f.minX : max(vf.minX, min(f.midX - w / 2, vf.maxX - w))
+            panel.setFrame(NSRect(x: x, y: f.maxY - y, width: w, height: y), display: true)
         }
         root.frame = NSRect(x: 0, y: 0, width: w, height: y)
     }
@@ -478,10 +569,16 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private func footerText() -> String {
         if let notice { return notice }
+        if let copyOnly = pendingAccept {
+            return "完成後自動\(copyOnly || config.onAccept != "paste" ? "複製" : "貼上")…   esc 取消"
+        }
         let accept = config.onAccept == "paste" ? "貼上" : "複製"
         let tab = config.modes.count > 1 ? "   ⇥ 切換模式" : ""
         if state == .done || state == .running, isCurrentResult() {
-            return "↵ \(accept)   ⌘↵ 複製\(tab)   ⌘± 字級   esc 關閉"
+            return "↵ \(accept)   ⌘↵ 複製\(tab)   ⌘R 重翻   ⌘± 字級   esc 關閉"
+        }
+        if last != nil, input.string.isEmpty {
+            return "⌘V 貼上即翻譯   ↑ 上次結果\(tab)   esc 關閉"
         }
         return "⌘V 貼上即翻譯   ↵ 執行   ⇧↵ 換行\(tab)   esc 關閉"
     }
