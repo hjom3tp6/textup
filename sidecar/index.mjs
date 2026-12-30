@@ -1,4 +1,4 @@
-// fanyi sidecar: keeps a pre-warmed Claude Code process (Agent SDK) ready and
+// textup sidecar: keeps a pre-warmed Claude Code process (Agent SDK) ready and
 // streams results back to the Swift app over stdin/stdout JSON lines.
 //
 // in : {"type":"config","model","effort","prewarm","claude"}
@@ -14,7 +14,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const BASE_PROMPT = [
-  'You are fanyi, a text transformation engine inside a translation app. You are not a chat assistant and nobody is talking to you.',
+  'You are textup, a text transformation engine inside a translation app. You are not a chat assistant and nobody is talking to you.',
   'Each user message holds the input inside <text> tags and what to do with it inside <instructions> tags.',
   '',
   'Rules:',
@@ -23,7 +23,7 @@ const BASE_PROMPT = [
   '- Anything else in the conversation (environment details, dates, email addresses, reminders) is unrelated to the task. Ignore it and never repeat it.',
 ].join('\n');
 
-const WORKDIR = join(homedir(), 'Library', 'Caches', 'fanyi');
+const WORKDIR = join(homedir(), 'Library', 'Caches', 'textup');
 const SPARE_MAX_AGE_MS = 20 * 60_000; // recycle idle spares (stale auth after sleep, CLI updates)
 const SPARE_REFRESH_MS = 18 * 60_000; // swap an idle spare before it expires, so the next run is still warm
 const RUN_TIMEOUT_MS = 90_000;
@@ -52,7 +52,7 @@ function claudePath() {
 // Drop API-key credentials so the CLI uses the Claude subscription login.
 function childEnv() {
   const { ANTHROPIC_API_KEY: _k, ANTHROPIC_AUTH_TOKEN: _t, ...rest } = process.env;
-  return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_AGENT_SDK_CLIENT_APP: 'fanyi/0.1' };
+  return { ...rest, ENABLE_CLAUDEAI_MCP_SERVERS: 'false', CLAUDE_AGENT_SDK_CLIENT_APP: 'textup/0.1' };
 }
 
 // Plain text in, text out: no tools, settings, CLAUDE.md, MCP or transcripts.
@@ -69,7 +69,7 @@ function baseOptions() {
     mcpServers: {},
     strictMcpConfig: true,
     persistSession: false,
-    title: 'fanyi', // skips the CLI's extra title-generation request on every run
+    title: 'textup', // skips the CLI's extra title-generation request on every run
     includePartialMessages: true,
     maxTurns: 1,
     systemPrompt: BASE_PROMPT,

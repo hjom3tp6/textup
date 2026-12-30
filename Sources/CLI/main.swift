@@ -1,35 +1,35 @@
 import Foundation
 
-// fanyi CLI: controls the running Fanyi.app over IPC.socketPath, and edits ~/.config/fanyi directly.
+// textup CLI: controls the running TextUp.app over IPC.socketPath, and edits ~/.config/textup directly.
 
 let usage = """
-fanyi — 控制 Fanyi.app、改設定
+textup — 控制 TextUp.app、改設定
 
 用法:
-  fanyi run [-m MODE | -p PROMPT] [TEXT...]   翻譯／潤稿，結果串流到 stdout（沒給 TEXT 就讀 stdin）
-  fanyi open [-m MODE] [TEXT...]              打開視窗（有 TEXT 就直接跑）
-  fanyi toggle | hide                         開關視窗（toggle 同快捷鍵，會抓選取文字）
+  textup run [-m MODE | -p PROMPT] [TEXT...]   翻譯／潤稿，結果串流到 stdout（沒給 TEXT 就讀 stdin）
+  textup open [-m MODE] [TEXT...]              打開視窗（有 TEXT 就直接跑）
+  textup toggle | hide                         開關視窗（toggle 同快捷鍵，會抓選取文字）
 
-  fanyi status                                app、sidecar、權限、設定狀態
-  fanyi start | stop | restart [--sidecar]    啟動／結束／重啟 app（--sidecar 只重啟 claude 行程）
-  fanyi login-item [on|off]                   開機自動啟動
-  fanyi logs [-f] [-n N]                      看 ~/Library/Logs/fanyi.log
+  textup status                                app、sidecar、權限、設定狀態
+  textup start | stop | restart [--sidecar]    啟動／結束／重啟 app（--sidecar 只重啟 claude 行程）
+  textup login-item [on|off]                   開機自動啟動
+  textup logs [-f] [-n N]                      看 ~/Library/Logs/textup.log
 
-  fanyi config [show]                         列出所有設定的實際值
-  fanyi config get KEY
-  fanyi config set KEY VALUE                  改設定檔（保留註解），app 在跑就立刻套用
-  fanyi config unset KEY                      拿掉設定，回到預設值
-  fanyi config edit | check | reload | path
+  textup config [show]                         列出所有設定的實際值
+  textup config get KEY
+  textup config set KEY VALUE                  改設定檔（保留註解），app 在跑就立刻套用
+  textup config unset KEY                      拿掉設定，回到預設值
+  textup config edit | check | reload | path
 
-  fanyi mode [ls]                             列出模式（* = 預設）
-  fanyi mode show NAME
-  fanyi mode add NAME [PROMPT...]             新增模式（沒給 PROMPT 就讀 stdin 或開 $EDITOR）
-  fanyi mode edit NAME
-  fanyi mode rm NAME                          從清單移除並把檔案丟到垃圾桶
-  fanyi mode enable | disable NAME            加入／移出 modes 清單（不刪檔）
-  fanyi mode default NAME                     設為預設模式
+  textup mode [ls]                             列出模式（* = 預設）
+  textup mode show NAME
+  textup mode add NAME [PROMPT...]             新增模式（沒給 PROMPT 就讀 stdin 或開 $EDITOR）
+  textup mode edit NAME
+  textup mode rm NAME                          從清單移除並把檔案丟到垃圾桶
+  textup mode enable | disable NAME            加入／移出 modes 清單（不刪檔）
+  textup mode default NAME                     設為預設模式
 
-  fanyi version
+  textup version
 
 選項:
   --json        status / config / mode ls / run / version 輸出 JSON
@@ -39,12 +39,12 @@ fanyi — 控制 Fanyi.app、改設定
 // MARK: output helpers
 
 func die(_ msg: String, code: Int32 = 1) -> Never {
-    FileHandle.standardError.write(Data("fanyi: \(msg)\n".utf8))
+    FileHandle.standardError.write(Data("textup: \(msg)\n".utf8))
     exit(code)
 }
 
 func warn(_ msg: String) {
-    FileHandle.standardError.write(Data("fanyi: \(msg)\n".utf8))
+    FileHandle.standardError.write(Data("textup: \(msg)\n".utf8))
 }
 
 func emit(_ s: String) {
@@ -95,14 +95,14 @@ func executablePath() -> String {
     return URL(fileURLWithPath: String(cString: buf)).resolvingSymlinksInPath().path
 }
 
-/// The Fanyi.app this CLI lives in (Contents/Helpers/fanyi), else the installed one.
+/// The TextUp.app this CLI lives in (Contents/Helpers/textup), else the installed one.
 let appURL: URL? = {
     let p = executablePath()
     if let r = p.range(of: ".app/Contents/") {
         return URL(fileURLWithPath: String(p[..<r.lowerBound]) + ".app")
     }
     let fm = FileManager.default
-    return ["\(fm.homeDirectoryForCurrentUser.path)/Applications/Fanyi.app", "/Applications/Fanyi.app"]
+    return ["\(fm.homeDirectoryForCurrentUser.path)/Applications/TextUp.app", "/Applications/TextUp.app"]
         .first { fm.fileExists(atPath: $0) }
         .map { URL(fileURLWithPath: $0) }
 }()
@@ -148,9 +148,9 @@ func edit(_ url: URL) -> Bool {
 
 func connect(autostart: Bool, timeout: TimeInterval = 5) -> IPC.Connection {
     if let c = IPC.Connection(timeout: timeout) { return c }
-    guard autostart, !noStart else { die("Fanyi 沒在執行（用 fanyi start 啟動）", code: 3) }
+    guard autostart, !noStart else { die("TextUp 沒在執行（用 textup start 啟動）", code: 3) }
     startApp()
-    guard let c = IPC.Connection(timeout: timeout) else { die("連不上 Fanyi") }
+    guard let c = IPC.Connection(timeout: timeout) else { die("連不上 TextUp") }
     return c
 }
 
@@ -158,7 +158,7 @@ func connect(autostart: Bool, timeout: TimeInterval = 5) -> IPC.Connection {
 func request(_ req: [String: Any], autostart: Bool = false, timeout: TimeInterval = 5) -> [String: Any] {
     let c = connect(autostart: autostart, timeout: timeout)
     guard c.send(req) else { die("送出請求失敗") }
-    guard let r = c.receive() else { die("Fanyi 沒有回應") }
+    guard let r = c.receive() else { die("TextUp 沒有回應") }
     if r["type"] as? String == "error" { die(r["message"] as? String ?? "未知錯誤") }
     return r
 }
@@ -166,13 +166,13 @@ func request(_ req: [String: Any], autostart: Bool = false, timeout: TimeInterva
 var appRunning: Bool { IPC.Connection(timeout: 1) != nil }
 
 func startApp() {
-    guard let appURL else { die("找不到 Fanyi.app（先 make install）") }
+    guard let appURL else { die("找不到 TextUp.app（先 make install）") }
     spawn(["/usr/bin/open", "-g", appURL.path])
     for _ in 0..<100 {
         if appRunning { return }
         usleep(100_000)
     }
-    die("Fanyi 啟動逾時，看 fanyi logs")
+    die("TextUp 啟動逾時，看 textup logs")
 }
 
 func stopApp() {
@@ -181,7 +181,7 @@ func stopApp() {
         if !appRunning { return }
         usleep(100_000)
     }
-    die("Fanyi 沒有結束")
+    die("TextUp 沒有結束")
 }
 
 /// Tells a running app to reload now (it would also reload on the next hotkey press).
@@ -276,7 +276,7 @@ func modeFiles() -> [String] {
 
 func requireModeFile(_ name: String) {
     guard FileManager.default.fileExists(atPath: Config.modeFile(name).path) else {
-        die("找不到模式 \(name)（\(tilde(Config.modeFile(name).path))）；用 fanyi mode add \(name) 新增")
+        die("找不到模式 \(name)（\(tilde(Config.modeFile(name).path))）；用 textup mode add \(name) 新增")
     }
 }
 
@@ -296,7 +296,7 @@ func cmdRun() {
     let prompt = option("-p", "--prompt")
     var text = rest().joined(separator: " ")
     if text.isEmpty, isatty(0) == 0 { text = readStdin() }
-    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { die("沒有文字：fanyi run TEXT 或用 stdin 餵") }
+    guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { die("沒有文字：textup run TEXT 或用 stdin 餵") }
     var req: [String: Any] = ["cmd": "run", "text": text]
     if let mode { req["mode"] = mode }
     if let prompt { req["prompt"] = prompt }
@@ -327,7 +327,7 @@ func cmdRun() {
             continue
         }
     }
-    die("和 Fanyi 的連線中斷")
+    die("和 TextUp 的連線中斷")
 }
 
 func cmdOpen() {
@@ -344,7 +344,7 @@ func cmdStatus() {
     guard let c = IPC.Connection(timeout: 3), c.send(["cmd": "status"]), let s = c.receive(),
           s["type"] as? String == "ok" else {
         if json { printJSON(["running": false, "config": Config.file.path]) }
-        else { emit("Fanyi      沒在執行（fanyi start 啟動）\nConfig     \(tilde(Config.file.path))\n") }
+        else { emit("TextUp     沒在執行（textup start 啟動）\nConfig     \(tilde(Config.file.path))\n") }
         exit(3)
     }
     if json {
@@ -368,7 +368,7 @@ func cmdStatus() {
         if let path = sc["claude"] as? String { claude += " · \(tilde(path))" } else { claude += " · 找不到 claude CLI" }
     }
     var lines = [
-        ("Fanyi", "執行中（pid \(s["pid"] ?? "?")，v\(s["version"] ?? "?")）"),
+        ("TextUp", "執行中（pid \(s["pid"] ?? "?")，v\(s["version"] ?? "?")）"),
         ("Hotkey", s["hotkey"] as? String ?? "?"),
         ("Model", "\(s["model"] ?? "?")（effort \(s["effort"] ?? "?")）"),
         ("Modes", modes),
@@ -383,7 +383,7 @@ func cmdStatus() {
     for (k, v) in lines { emit(k.padding(toLength: width + 3, withPad: " ", startingAt: 0) + v + "\n") }
 }
 
-let logPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/fanyi.log").path
+let logPath = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/textup.log").path
 
 func cmdLogs() {
     let follow = flag("-f", "--follow")
@@ -413,12 +413,12 @@ func cmdConfig() {
         }
         for w in c.warnings { warn("警告：\(w)") }
     case "get":
-        guard let key = next() else { die("用法：fanyi config get KEY") }
+        guard let key = next() else { die("用法：textup config get KEY") }
         noMoreArgs()
         let v = Config.load().value(checkKey(key)) ?? ""
         json ? printJSON([key: v]) : emit(v + "\n")
     case "set":
-        guard let key = next().map(checkKey), !args.isEmpty else { die("用法：fanyi config set KEY VALUE") }
+        guard let key = next().map(checkKey), !args.isEmpty else { die("用法：textup config set KEY VALUE") }
         let value = rest().joined(separator: " ").trimmingCharacters(in: .whitespaces)
         var probe = Config()
         probe.set(key, value)
@@ -430,7 +430,7 @@ func cmdConfig() {
         }
         setConfig(key, value)
     case "unset":
-        guard let key = next().map(checkKey) else { die("用法：fanyi config unset KEY") }
+        guard let key = next().map(checkKey) else { die("用法：textup config unset KEY") }
         noMoreArgs()
         setConfig(key, nil)
     case "edit":
@@ -484,15 +484,15 @@ func cmdMode() {
             emit("\(mark) \(n.padding(toLength: width, withPad: " ", startingAt: 0))  \(summary)\n")
         }
     case "show", "cat":
-        guard let name = next() else { die("用法：fanyi mode show NAME") }
+        guard let name = next() else { die("用法：textup mode show NAME") }
         noMoreArgs()
         requireModeFile(name)
         emit((try? String(contentsOf: Config.modeFile(name), encoding: .utf8)) ?? "")
     case "add", "new":
-        guard let name = next().map(validModeName) else { die("用法：fanyi mode add NAME [PROMPT...]") }
+        guard let name = next().map(validModeName) else { die("用法：textup mode add NAME [PROMPT...]") }
         let url = Config.modeFile(name)
         guard !FileManager.default.fileExists(atPath: url.path) else {
-            die("模式 \(name) 已存在；用 fanyi mode edit \(name) 修改")
+            die("模式 \(name) 已存在；用 textup mode edit \(name) 修改")
         }
         var prompt = rest().joined(separator: " ")
         if prompt.isEmpty, isatty(0) == 0 { prompt = readStdin() }
@@ -500,7 +500,7 @@ func cmdMode() {
         if prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             try? "".write(to: url, atomically: true, encoding: .utf8)
             guard edit(url) else {
-                die("已建立 \(tilde(url.path))，寫好內容後執行 fanyi mode enable \(name)")
+                die("已建立 \(tilde(url.path))，寫好內容後執行 textup mode enable \(name)")
             }
             guard Config.readMode(name) != nil else {
                 try? FileManager.default.removeItem(at: url)
@@ -513,12 +513,12 @@ func cmdMode() {
         if !enabled.contains(name) { setModes(enabled + [name]) }
         emit("已新增模式 \(name)（\(tilde(url.path))）\n")
     case "edit":
-        guard let name = next() else { die("用法：fanyi mode edit NAME") }
+        guard let name = next() else { die("用法：textup mode edit NAME") }
         noMoreArgs()
         requireModeFile(name)
         if edit(Config.modeFile(name)) { notifyReload() }
     case "rm", "remove", "delete":
-        guard let name = next() else { die("用法：fanyi mode rm NAME") }
+        guard let name = next() else { die("用法：textup mode rm NAME") }
         noMoreArgs()
         let url = Config.modeFile(name)
         let exists = FileManager.default.fileExists(atPath: url.path)
@@ -530,17 +530,17 @@ func cmdMode() {
         }
         emit("已移除模式 \(name)\(exists ? "（檔案在垃圾桶）" : "")\n")
     case "enable":
-        guard let name = next() else { die("用法：fanyi mode enable NAME") }
+        guard let name = next() else { die("用法：textup mode enable NAME") }
         noMoreArgs()
         requireModeFile(name)
         if !enabled.contains(name) { setModes(enabled + [name]) }
     case "disable":
-        guard let name = next() else { die("用法：fanyi mode disable NAME") }
+        guard let name = next() else { die("用法：textup mode disable NAME") }
         noMoreArgs()
         guard enabled.contains(name) else { die("模式 \(name) 不在清單裡") }
         setModes(enabled.filter { $0 != name })
     case "default":
-        guard let name = next() else { die("用法：fanyi mode default NAME") }
+        guard let name = next() else { die("用法：textup mode default NAME") }
         noMoreArgs()
         requireModeFile(name)
         setModes([name] + enabled.filter { $0 != name })
@@ -569,7 +569,7 @@ case "status", "st":
     cmdStatus()
 case "start":
     noMoreArgs()
-    if appRunning { emit("Fanyi 已經在執行\n") } else { startApp() }
+    if appRunning { emit("TextUp 已經在執行\n") } else { startApp() }
 case "stop", "quit":
     noMoreArgs()
     if appRunning { stopApp() }
@@ -588,7 +588,7 @@ case "login-item":
     case nil: break
     case "on", "true", "enable": req["enable"] = true
     case "off", "false", "disable": req["enable"] = false
-    case let v?: die("用法：fanyi login-item [on|off]（不是 \(v)）")
+    case let v?: die("用法：textup login-item [on|off]（不是 \(v)）")
     }
     noMoreArgs()
     let r = request(req, autostart: true)
@@ -602,7 +602,7 @@ case "mode", "modes":
     cmdMode()
 case "version", "-v", "--version":
     noMoreArgs()
-    json ? printJSON(["version": version, "app": appURL?.path as Any? ?? NSNull()]) : emit("fanyi \(version)\n")
+    json ? printJSON(["version": version, "app": appURL?.path as Any? ?? NSNull()]) : emit("textup \(version)\n")
 case let cmd?:
     die("不認得的指令 \(cmd)\n\n\(usage)")
 }

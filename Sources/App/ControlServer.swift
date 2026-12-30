@@ -1,6 +1,6 @@
 import Foundation
 
-/// Listens on IPC.socketPath for `fanyi` CLI requests. Everything runs on the main queue.
+/// Listens on IPC.socketPath for `textup` CLI requests. Everything runs on the main queue.
 final class ControlServer {
     final class Client {
         let fd: Int32

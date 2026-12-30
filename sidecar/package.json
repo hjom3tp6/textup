@@ -1,5 +1,5 @@
 {
-  "name": "fanyi-sidecar",
+  "name": "textup-sidecar",
   "private": true,
   "type": "module",
   "main": "index.mjs",

@@ -129,7 +129,7 @@ final class ClipboardWatcher {
         lastChange = NSWorkspace.shared.frontmostApplication.map { (Date(), $0.processIdentifier) }
     }
 
-    /// Call after fanyi writes the clipboard itself, so it isn't mistaken for a selection.
+    /// Call after textup writes the clipboard itself, so it isn't mistaken for a selection.
     func ownWrite() {
         lastCount = pb.changeCount
         lastChange = nil

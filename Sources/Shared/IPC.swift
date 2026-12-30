@@ -1,6 +1,6 @@
 import Foundation
 
-/// Control socket between Fanyi.app and the `fanyi` CLI.
+/// Control socket between TextUp.app and the `textup` CLI.
 ///
 /// Unix socket, JSON lines. The client sends one request, e.g. {"cmd":"run","text":"…","mode":"correct"},
 /// and reads replies until one is final:
@@ -13,9 +13,9 @@ import Foundation
 ///           reload, restart-sidecar, login-item{enable?}, quit
 enum IPC {
     static var dir: URL {
-        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/fanyi")
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/textup")
     }
-    static var socketPath: String { dir.appendingPathComponent("fanyi.sock").path }
+    static var socketPath: String { dir.appendingPathComponent("textup.sock").path }
 
     static func isFinal(_ msg: [String: Any]) -> Bool {
         ["done", "ok", "error"].contains(msg["type"] as? String ?? "")

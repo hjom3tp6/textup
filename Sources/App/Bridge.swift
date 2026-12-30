@@ -31,7 +31,7 @@ final class Bridge {
     private let log: FileHandle?
 
     static let logURL = FileManager.default.homeDirectoryForCurrentUser
-        .appendingPathComponent("Library/Logs/fanyi.log")
+        .appendingPathComponent("Library/Logs/textup.log")
 
     init(config: Config) {
         self.config = config
@@ -188,7 +188,7 @@ final class Bridge {
         proc = nil
         stdin = nil
         finishStatus(nil)
-        let msg = "sidecar 結束了，詳見 ~/Library/Logs/fanyi.log"
+        let msg = "sidecar 結束了，詳見 ~/Library/Logs/textup.log"
         failHandlers(msg)
         guard !stopping else { return }
         onEvent?(.error(-1, msg))

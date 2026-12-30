@@ -1,5 +1,5 @@
-# fanyi config
-# path: ~/.config/fanyi/config  ($XDG_CONFIG_HOME/fanyi/config)
+# textup config
+# path: ~/.config/textup/config  ($XDG_CONFIG_HOME/textup/config)
 #
 # 格式同 ghostty：一行一個 `key = value`，# 開頭是註解。
 # 存檔後下次按快捷鍵自動套用（或 menu bar → Reload Config）。

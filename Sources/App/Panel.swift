@@ -224,7 +224,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         let wantPaste = !copyOnly && config.onAccept == "paste"
         if wantPaste && !SystemIO.trusted {
             SystemIO.promptAccessibility()
-            notice = "已複製。自動貼上需要 System Settings → Privacy & Security → Accessibility 允許 Fanyi"
+            notice = "已複製。自動貼上需要 System Settings → Privacy & Security → Accessibility 允許 TextUp"
             autoWidth = max(autoWidth, config.width) // room for the notice
             relayout()
             return

@@ -1,4 +1,4 @@
-"""Regression eval for fanyi prompts, through the real app path (`fanyi run --json`).
+"""Regression eval for textup prompts, through the real app path (`textup run --json`).
 
 Usage: python3 scripts/eval/grade.py scripts/eval/cases.json [REPS]
 Cases are [mode, text, expected output language ("en" | "zh")]. Checks are heuristics:
@@ -25,7 +25,7 @@ def check(mode,text,exp,out):
 fails=0; total=0; ms=[]
 for r in range(reps):
     for mode,text,exp in cases:
-        p=subprocess.run(['fanyi','run','--json','-m',mode,text],capture_output=True,text=True)
+        p=subprocess.run(['textup','run','--json','-m',mode,text],capture_output=True,text=True)
         try: j=json.loads(p.stdout); out=j['text']; ms.append(j['ms'])
         except Exception: out=''; j={}
         e=check(mode,text,exp,out); total+=1

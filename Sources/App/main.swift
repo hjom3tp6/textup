@@ -136,7 +136,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
     }
 
-    /// fanyi://?text=...  (or fanyi://translate?text=... to pick a mode)
+    /// textup://?text=...  (or textup://translate?text=... to pick a mode)
     @objc private func handleURL(_ event: NSAppleEventDescriptor, reply: NSAppleEventDescriptor) {
         guard let s = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let comps = URLComponents(string: s) else { return }
@@ -160,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let text = text?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false ? text : nil
             self?.bridge.note("hotkey: selection \(text?.count ?? 0) chars via \(via) from \(source?.localizedName ?? "?") in \(Int(Date().timeIntervalSince(t0) * 1000))ms")
             let notice = via == "no-permission"
-                ? "選取即翻譯需要權限：System Settings → Privacy & Security → Accessibility 打開 Fanyi" : nil
+                ? "選取即翻譯需要權限：System Settings → Privacy & Security → Accessibility 打開 TextUp" : nil
             self?.panel.show(prefill: text, source: source, notice: notice)
         }
     }
@@ -192,7 +192,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func setupStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let b = statusItem.button {
-            b.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "Fanyi")
+            b.image = NSImage(systemSymbolName: "character.bubble", accessibilityDescription: "TextUp")
             b.image?.isTemplate = true
         }
         let menu = NSMenu()

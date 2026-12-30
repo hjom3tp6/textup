@@ -21,7 +21,7 @@ struct Config {
     var modes: [Mode] = []
     var warnings: [String] = []
 
-    /// Every config key, in the order `fanyi config` shows them.
+    /// Every config key, in the order `textup config` shows them.
     static let keys: [(key: String, help: String)] = [
         ("hotkey", "全域快捷鍵，例如 option+space、ctrl+cmd+t"),
         ("model", "Claude 模型"),
@@ -41,7 +41,7 @@ struct Config {
         let env = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 }
         let base = env.map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".config")
-        return base.appendingPathComponent("fanyi")
+        return base.appendingPathComponent("textup")
     }
     static var file: URL { dir.appendingPathComponent("config") }
     static var modesDir: URL { dir.appendingPathComponent("modes") }

@@ -1,17 +1,17 @@
-# fanyi
+# textup
 
 超輕量的 macOS 翻譯／潤稿小工具：按快捷鍵 → 跳出視窗 → 貼上就翻譯 → Enter 貼回原本的 app。
 走 **Claude Agent SDK + 你的 Claude 訂閱**（用 `claude` CLI 的登入），不用 API key。
 
 參考 [text-enhancer](https://github.com/hjom3tp6/text-enhancer)，但追求更快、入口更淺：
 
-| | text-enhancer | fanyi |
+| | text-enhancer | textup |
 |---|---|---|
 | UI | Electron + React | 原生 AppKit（單一 Swift binary，~300KB） |
 | 暖機 | 打開視窗時才 `startup()` | 常駐一個 `prewarm()` spare，用完立刻補下一個 |
-| 入口 | 快捷鍵 → 打字 → Enter → 自動貼上 | 同上；**有選取文字時直接帶入並開始翻譯**；也可 `open "fanyi://?text=..."` |
+| 入口 | 快捷鍵 → 打字 → Enter → 自動貼上 | 同上；**有選取文字時直接帶入並開始翻譯**；也可 `open "textup://?text=..."` |
 | 結果 | toast 後直接貼上 | 串流顯示在視窗，Enter 貼上 / ⌘↵ 複製 |
-| 設定 | GUI + `config.json` | 純文字 `~/.config/fanyi/config` + `modes/*.md`（ghostty / nvim 風格） |
+| 設定 | GUI + `config.json` | 純文字 `~/.config/textup/config` + `modes/*.md`（ghostty / nvim 風格） |
 
 實測（Sonnet 5.5、effort low）：一句話完整結果約 **0.7s**（p90 0.9s）；冷啟動約 1.0–1.5s。Haiku 速度差不多，但在 19 句測試集上只有約 85% 正確，Sonnet 約 98%。
 
@@ -25,13 +25,13 @@
 ## 安裝
 
 ```bash
-make install     # build → ~/Applications/Fanyi.app → 啟動，並把 CLI 連到 ~/.local/bin/fanyi
+make install     # build → ~/Applications/TextUp.app → 啟動，並把 CLI 連到 ~/.local/bin/textup
 ```
 
 第一次啟動：
 
-1. **Accessibility**：System Settings → Privacy & Security → Accessibility 允許 Fanyi（抓選取文字、貼回原 app 用；只打字 + 複製的話不需要）。
-   簽章的 designated requirement 綁 bundle id（不是 cdhash），授權一次後 rebuild 應該不用重給；若失效，把 Fanyi 從清單移除再加回去。
+1. **Accessibility**：System Settings → Privacy & Security → Accessibility 允許 TextUp（抓選取文字、貼回原 app 用；只打字 + 複製的話不需要）。
+   簽章的 designated requirement 綁 bundle id（不是 cdhash），授權一次後 rebuild 應該不用重給；若失效，把 TextUp 從清單移除再加回去。
    沒權限時按快捷鍵，視窗底部會提示。
 2. 開機自動啟動：menu bar 圖示 → **Launch at Login**。
 
@@ -60,44 +60,44 @@ make install     # build → ~/Applications/Fanyi.app → 啟動，並把 CLI �
 URL scheme（給 Raycast / shell / 其他工具用）：
 
 ```bash
-open "fanyi://?text=hello%20world"          # 預設模式
-open "fanyi://correct?text=..."             # 指定模式
+open "textup://?text=hello%20world"          # 預設模式
+open "textup://correct?text=..."             # 指定模式
 ```
 
 ## CLI
 
-`fanyi` 放在 app bundle 裡（`Fanyi.app/Contents/Helpers/fanyi`），`make install` 會 symlink 到 `~/.local/bin/fanyi`。
-控制類指令透過 unix socket（`~/Library/Application Support/fanyi/fanyi.sock`）和執行中的 app 溝通，所以 `fanyi run` 會用 app 暖好的 claude 行程，一樣快；設定類指令直接改 `~/.config/fanyi/`，app 在跑就立刻套用。
+`textup` 放在 app bundle 裡（`TextUp.app/Contents/Helpers/textup`），`make install` 會 symlink 到 `~/.local/bin/textup`。
+控制類指令透過 unix socket（`~/Library/Application Support/textup/textup.sock`）和執行中的 app 溝通，所以 `textup run` 會用 app 暖好的 claude 行程，一樣快；設定類指令直接改 `~/.config/textup/`，app 在跑就立刻套用。
 
 ```bash
-fanyi run "今天天氣很好"                 # 結果串流到 stdout（app 沒開會自動啟動）
-pbpaste | fanyi run -m correct           # 從 stdin 讀
-fanyi run -p "Rewrite as a haiku" "..."  # 臨時指示，不用建模式
-fanyi run --json "..."                   # {"text","ms","warm"}
-fanyi open "hello"                       # 打開視窗並翻譯；toggle / hide 開關視窗
+textup run "今天天氣很好"                 # 結果串流到 stdout（app 沒開會自動啟動）
+pbpaste | textup run -m correct           # 從 stdin 讀
+textup run -p "Rewrite as a haiku" "..."  # 臨時指示，不用建模式
+textup run --json "..."                   # {"text","ms","warm"}
+textup open "hello"                       # 打開視窗並翻譯；toggle / hide 開關視窗
 
-fanyi status                             # app、sidecar（spare 是否暖好）、權限、警告
-fanyi start | stop | restart [--sidecar]
-fanyi login-item on|off
-fanyi logs -f
+textup status                             # app、sidecar（spare 是否暖好）、權限、警告
+textup start | stop | restart [--sidecar]
+textup login-item on|off
+textup logs -f
 
-fanyi config                             # 所有設定的實際值（標出哪些是預設）
-fanyi config set model claude-sonnet-5-5 # 會驗證值、保留檔案裡的註解
-fanyi config unset model
-fanyi config edit | check | reload | path
+textup config                             # 所有設定的實際值（標出哪些是預設）
+textup config set model claude-sonnet-5-5 # 會驗證值、保留檔案裡的註解
+textup config unset model
+textup config edit | check | reload | path
 
-fanyi mode                               # 列出模式，* = 預設
-fanyi mode add polite-en "Rewrite the text as a short, polite English message."
-fanyi mode default polite-en
-fanyi mode edit | show | rm | enable | disable NAME
+textup mode                               # 列出模式，* = 預設
+textup mode add polite-en "Rewrite the text as a short, polite English message."
+textup mode default polite-en
+textup mode edit | show | rm | enable | disable NAME
 ```
 
-`--json` 適用 status / config / mode ls / run / version。`fanyi status` 在 app 沒執行時 exit 3。
+`--json` 適用 status / config / mode ls / run / version。`textup status` 在 app 沒執行時 exit 3。
 
 ## 設定
 
-`~/.config/fanyi/config`（有 `$XDG_CONFIG_HOME` 就用它）。第一次啟動會寫入預設值，之後不會覆蓋。
-格式同 ghostty：`key = value`，`#` 開頭的整行是註解（不支援行尾註解，`#` 後面會被當成值）。存檔後下次按快捷鍵自動套用，或用 `fanyi config set` 改。
+`~/.config/textup/config`（有 `$XDG_CONFIG_HOME` 就用它）。第一次啟動會寫入預設值，之後不會覆蓋。
+格式同 ghostty：`key = value`，`#` 開頭的整行是註解（不支援行尾註解，`#` 後面會被當成值）。存檔後下次按快捷鍵自動套用，或用 `textup config set` 改。
 
 ```ini
 hotkey = option+space
@@ -118,7 +118,7 @@ width = 680
 # node = /opt/homebrew/bin/node
 ```
 
-模式就是 `~/.config/fanyi/modes/<name>.md`，內容是給 Claude 的指示。新增一個檔案、加進 `modes =` 就多一個模式，例如 `modes/polite-en.md`：
+模式就是 `~/.config/textup/modes/<name>.md`，內容是給 Claude 的指示。新增一個檔案、加進 `modes =` 就多一個模式，例如 `modes/polite-en.md`：
 
 ```markdown
 Rewrite the text as a short, polite English message to a colleague.
@@ -127,20 +127,20 @@ Rewrite the text as a short, polite English message to a colleague.
 ## 架構
 
 ```
-Fanyi.app (Swift/AppKit)                       sidecar (Node, Agent SDK)
+TextUp.app (Swift/AppKit)                      sidecar (Node, Agent SDK)
 ├─ Carbon 全域快捷鍵                            ├─ prewarm() 一個 spare claude 行程
 ├─ 非啟用的 NSPanel（原 app 保持在前景）  ⇄ JSON ├─ claim() → 串流 text_delta
 ├─ AX / ⌘C 抓選取、⌘V 貼回                lines  ├─ message_stop 就回 done（不等 CLI 收尾）
-└─ 讀 ~/.config/fanyi                           └─ 用完立刻 park 下一個 spare
+└─ 讀 ~/.config/textup                          └─ 用完立刻 park 下一個 spare
         ⇅ unix socket (JSON lines)
-fanyi CLI（run / open / status / config / mode …）
+textup CLI（run / open / status / config / mode …）
 ```
 
 - `Sources/App/` — Swift app（`Panel.swift` UI、`Bridge.swift` sidecar 通訊、`ControlServer.swift` CLI 用的 socket、`System.swift` 選取/貼上）
-- `Sources/CLI/` — `fanyi` CLI
+- `Sources/CLI/` — `textup` CLI
 - `Sources/Shared/` — app 和 CLI 共用（`Config.swift`、`Hotkey.swift`、`IPC.swift` socket 協定）
 - `sidecar/index.mjs` — Agent SDK：`tools: []`、`settingSources: []`、`strictMcpConfig`、`persistSession: false`、thinking 關閉，純文字進出
-- `defaults/` — 第一次啟動寫到 `~/.config/fanyi/` 的預設檔
-- Log：`~/Library/Logs/fanyi.log`（menu bar → Show Log）
+- `defaults/` — 第一次啟動寫到 `~/.config/textup/` 的預設檔
+- Log：`~/Library/Logs/textup.log`（menu bar → Show Log）
 
 npm 安裝時用 `--omit=optional` 跳過 SDK 內建的 400MB claude binary，直接用你裝好的 `claude`；app 大小約 70MB（大多是 node_modules）。
