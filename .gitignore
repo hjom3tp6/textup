@@ -1,3 +1,5 @@
 build/
 sidecar/node_modules/
 .DS_Store
+.claude/.setup-skipped
+.claude/settings.local.json

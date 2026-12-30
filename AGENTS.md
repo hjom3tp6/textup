@@ -6,6 +6,7 @@ macOS 翻譯小工具：Swift/AppKit menu bar app + Node sidecar（Claude Agent 
 
 - `make build` — 編 `build/TextUp.app`（swiftc，不用 Xcode project）
 - `make install` — 裝到 `~/Applications/TextUp.app` 並重啟，CLI symlink 到 `~/.local/bin/textup`
+- 第一次安裝的引導：`.claude/hooks/first-run.sh`（沒裝過才提示）→ `/setup`（`.claude/skills/setup/SKILL.md`）→ `scripts/doctor.sh`。改安裝步驟或需求時一起改；`doctor.sh` 找 node 的清單要和 `Bridge.findNode` 一致
 - 改 prompt / mode / model 後跑 `python3 scripts/eval/grade.py scripts/eval/cases.json 3`，比較通過率和 p50/p90
 - 測整條路徑（app → sidecar）：`textup run "..."`、`textup status`；socket 協定寫在 `Sources/Shared/IPC.swift` 開頭
 - 測 sidecar：直接 `node sidecar/index.mjs`，stdin 一行一個 JSON（協定寫在檔案開頭）

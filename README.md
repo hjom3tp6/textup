@@ -25,10 +25,22 @@
 ## 安裝
 
 ```bash
-make install     # build → ~/Applications/TextUp.app → 啟動，並把 CLI 連到 ~/.local/bin/textup
+git clone https://github.com/hjom3tp6/textup.git && cd textup && claude "/setup"
 ```
 
-第一次啟動：
+Claude 會檢查環境、問你要用的快捷鍵、裝好並陪你試一次。第一次進資料夾時 Claude Code 會問要不要信任，預設停在「No, exit」，要往下選 **Yes, I trust this folder**。
+
+不想用引導就自己裝：
+
+```bash
+./scripts/doctor.sh      # 檢查缺什麼
+make -j3 install         # build → ~/Applications/TextUp.app → 啟動，並把 CLI 連到 ~/.local/bin/textup
+make uninstall           # 移除（保留 ~/.config/textup）
+```
+
+找不到 `textup` 指令時，把 `export PATH="$HOME/.local/bin:$PATH"` 加進 `~/.zprofile`。
+
+自己裝的話，第一次啟動後：
 
 1. **Accessibility**：System Settings → Privacy & Security → Accessibility 允許 TextUp（抓選取文字、貼回原 app 用；只打字 + 複製的話不需要）。
    簽章的 designated requirement 綁 bundle id（不是 cdhash），授權一次後 rebuild 應該不用重給；若失效，把 TextUp 從清單移除再加回去。
