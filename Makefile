@@ -49,8 +49,9 @@ uninstall:
 	-[ ! -x $(DEST)/Contents/Helpers/textup ] || $(DEST)/Contents/Helpers/textup login-item off
 	-pkill -x TextUp
 	[ "$$(readlink $(BINDIR)/textup)" != "$(DEST)/Contents/Helpers/textup" ] || rm $(BINDIR)/textup
-	rm -rf "$(DEST)" "$(HOME)/Library/Caches/textup" "$(HOME)/Library/Application Support/textup" "$(HOME)/Library/Logs/textup.log"
+	# Before removing the app: tccutil only knows bundle ids of apps that exist.
 	-tccutil reset Accessibility dev.markcui.textup
+	rm -rf "$(DEST)" "$(HOME)/Library/Caches/textup" "$(HOME)/Library/Application Support/textup" "$(HOME)/Library/Logs/textup.log"
 	@echo "Removed. Your settings are still in ~/.config/textup"
 
 run: build
