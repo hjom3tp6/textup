@@ -6,6 +6,8 @@ allowed-tools: Bash(./scripts/doctor.sh), Bash(make -j3 install), Bash(./scripts
 
 Get the user from a fresh clone to a working translation with as few steps as possible. Talk in their language, one short line per step. Do the work yourself; ask only what is listed here. Run every command from the repo root, exactly as written, so it does not need extra approval.
 
+Open with two short lines: what is about to happen, and that Claude can do every textup setting for them, now and later, so there is no config syntax to learn. The one thing only they can do is turn on Accessibility.
+
 ## 1. Check
 
 Run `./scripts/doctor.sh`. Each line is `ok`, `missing` or `warn`.
@@ -25,6 +27,8 @@ Skip this step when `config` says it exists: keep those settings.
 Otherwise ask both questions in one AskUserQuestion call:
 - Hotkey: `option+space` (default), `ctrl+shift+space`, or `shift+space` (say that it swallows spaces typed while Shift is held). If doctor printed a `hotkey` warning, name those apps and recommend `ctrl+shift+space`.
 - Start at login: yes or no.
+
+Say in the question text that both can be changed later just by asking Claude.
 
 ## 3. Install
 
@@ -49,11 +53,11 @@ Then have the user try it: select text in any app, press the hotkey, press Enter
 
 ## 6. Finish
 
-Keep it short, but always cover these:
+Keep it short, but always cover these, the first one most prominently (first, in bold):
+- **Claude can change every setting for you.** Open `claude` in this folder (give its full path) and say what you want in your own words. Give two or three example sentences they could type, such as "make the font bigger", "change the hotkey to ctrl+shift+space", "make translations more casual". Changes apply without restarting textup.
 - The hotkey, and that Tab switches between translate and correct.
 - **Tune the prompts**: each mode is a plain-text prompt in `~/.config/textup/modes/`. If translations are not to their taste (tone, terms to keep in English, formality), they can change it. Give one example that fits them, such as "keep technical terms in English".
 - **Add their own modes**: any instruction can be a mode, such as a polite work email, a summary in three points, or a reply in Japanese. It shows up as another Tab.
-- **They can just ask you**: hotkey, model, font size, prompts and modes can all be changed by saying so in Claude Code from this folder, now or later. Changes apply without restarting textup.
 - `make uninstall` removes it and keeps their settings.
 
 Then ask in plain text, not with AskUserQuestion, whether they want to tune a prompt or add a mode now. If yes, do it, show the result of a `~/.local/bin/textup run -m MODE "..."` on a sample, and adjust until they like it:
