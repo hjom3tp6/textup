@@ -144,3 +144,7 @@ textup CLI（run / open / status / config / mode …）
 - Log：`~/Library/Logs/textup.log`（menu bar → Show Log）
 
 npm 安裝時用 `--omit=optional` 跳過 SDK 內建的 400MB claude binary，直接用你裝好的 `claude`；app 大小約 70MB（大多是 node_modules）。
+
+## License
+
+MIT
