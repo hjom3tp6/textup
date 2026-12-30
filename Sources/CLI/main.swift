@@ -13,6 +13,7 @@ textup — 控制 TextUp.app、改設定
 
   textup status                                app、sidecar、權限、設定狀態
   textup start | stop | restart [--sidecar]    啟動／結束／重啟 app（--sidecar 只重啟 claude 行程）
+  textup login                                在瀏覽器登入 Claude
   textup login-item [on|off]                   開機自動啟動
   textup logs [-f] [-n N]                      看 ~/Library/Logs/textup.log
 
@@ -284,7 +285,7 @@ func cmdOpen() {
 }
 
 func cmdStatus() {
-    guard let c = IPC.Connection(timeout: 3), c.send(["cmd": "status"]), let s = c.receive(),
+    guard let c = IPC.Connection(timeout: 6), c.send(["cmd": "status"]), let s = c.receive(),
           s["type"] as? String == "ok" else {
         if json { printJSON(["running": false, "config": Config.file.path]) }
         else { emit("TextUp     沒在執行（textup start 啟動）\nConfig     \(tilde(Config.file.path))\n") }
@@ -306,7 +307,8 @@ func cmdStatus() {
         claude = "sidecar 沒在執行"
     } else {
         let spare = ["ready": "暖好待命", "warming": "暖機中", "none": "沒有 spare"][sc["spare"] as? String ?? ""] ?? "?"
-        claude = spare
+        let loggedOut = (s["login"] as? [String: Any])?["loggedIn"] as? Bool == false
+        claude = loggedOut ? "未登入（執行 textup login）" : spare
         if let runs = sc["runs"] as? Int, runs > 0 { claude += " · 執行中 \(runs)" }
         if let path = sc["claude"] as? String { claude += " · \(tilde(path))" } else { claude += " · 找不到 claude CLI" }
     }
@@ -527,6 +529,18 @@ case "restart":
         if appRunning { stopApp() }
         startApp()
     }
+case "login":
+    noMoreArgs()
+    if (request(["cmd": "status"], autostart: true)["login"] as? [String: Any])?["loggedIn"] as? Bool == true {
+        emit("已經登入了\n")
+        break
+    }
+    let c = connect(autostart: true, timeout: 310) // the app gives up after 5 minutes
+    guard c.send(["cmd": "login"]) else { die("送出請求失敗") }
+    warn("在瀏覽器登入 Claude，完成後會自動繼續（Ctrl-C 取消）…")
+    guard let r = c.receive() else { die("TextUp 沒有回應") }
+    if r["type"] as? String == "error" { die(r["message"] as? String ?? "未知錯誤") }
+    emit("登入完成\n")
 case "login-item":
     var req: [String: Any] = ["cmd": "login-item"]
     switch next() {

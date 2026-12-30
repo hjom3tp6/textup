@@ -65,6 +65,8 @@ make uninstall           # 移除（保留 ~/.config/textup）
 | `⌘0` | 字級恢復預設，視窗大小恢復自動 |
 | 拖曳視窗邊緣 | 調整大小（長文用）：拉過之後輸出區會填滿視窗，關掉再開也會保留這個大小，直到按 `⌘0` 或重開 app |
 
+沒登入 Claude 或登入過期時，視窗會出現 **登入 Claude** 按鈕（或按 `↵`）：在瀏覽器登入後，視窗會自動回來把剛才的文字翻完。
+
 視窗會依文字自動調整：短句（原文和譯文估計都在一行內）寬 440，一般用 `width`，原文超過 8 行時寬 860；高度跟著內容長，最多到螢幕可用高度的 78%。寬度只在開始翻譯時決定，串流途中不變；長文停在開頭，不會自動捲到底。
 
 抓選取文字的順序：Accessibility 直接讀（原生 app、Chrome）→ 同一個 app 8 秒內「選取即複製」寫進剪貼簿的內容（Claude Code、tmux 等 TUI 自己處理選取的情況）→ 模擬 ⌘C（最多等 0.35s，之後還原剪貼簿）。
@@ -91,6 +93,7 @@ textup open "hello"                       # 打開視窗並翻譯；toggle / hid
 textup settings                           # 打開設定視窗
 textup status                             # app、sidecar（spare 是否暖好）、權限、警告
 textup start | stop | restart [--sidecar]
+textup login                              # 在瀏覽器登入 Claude
 textup login-item on|off
 textup logs -f
 
@@ -112,7 +115,7 @@ textup mode edit | show | rm | enable | disable NAME
 menu bar 圖示 → **Settings…**，或再打開一次 TextUp：
 
 - **模式**：拖曳排序（第一個是預設）、開關、新增、刪除、編輯提示詞（自動儲存），內建模式可以還原
-- **一般**：快捷鍵、模型、Enter 要貼上或複製、帶入選取文字、字級、開機自動啟動
+- **一般**：Claude 帳號狀態和登入、快捷鍵、模型、Enter 要貼上或複製、帶入選取文字、字級、開機自動啟動
 
 也可以在這個資料夾打開 `claude`，直接說要改什麼。三種方式（視窗、CLI、Claude）改的都是下面的檔案，會互相同步。
 

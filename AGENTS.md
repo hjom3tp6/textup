@@ -10,6 +10,8 @@ macOS 翻譯小工具：Swift/AppKit menu bar app + Node sidecar（Claude Agent 
 - 改 prompt / mode / model 後跑 `python3 scripts/eval/grade.py scripts/eval/cases.json 3`，比較通過率和 p50/p90
 - 測整條路徑（app → sidecar）：`textup run "..."`、`textup status`；socket 協定寫在 `Sources/Shared/IPC.swift` 開頭
 - 測 sidecar：直接 `node sidecar/index.mjs`，stdin 一行一個 JSON（協定寫在檔案開頭）
+- 登入走 `claude auth login` / `claude auth status`（sidecar 執行），不讀也不存 token，登入網址不寫進 log
+- 測登入流程：`claude =` 設成一個假的 script，不要登出自己的帳號
 - 測設定視窗：`textup settings`
 - 測 UI：`open "textup://?text=..."` 打開視窗並翻譯，再 `screencapture` 看畫面
 

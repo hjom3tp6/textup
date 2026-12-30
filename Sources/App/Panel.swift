@@ -59,6 +59,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private let status = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let separator = NSBox()
+    private let loginButton = NSButton(title: "", target: nil, action: nil)
     private let inputScroll = OverlayScrollView()
     private let input = InputTextView()
     private let outputScroll = OverlayScrollView()
@@ -78,6 +79,11 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private var notice: String?
     /// Enter / ⌘↵ pressed while the result is still streaming: accept when it's done (value = copyOnly).
     private var pendingAccept: Bool?
+    /// The last run failed because Claude isn't logged in: shows the login button.
+    private var needsLogin = false
+    /// Waiting for the browser login. The browser takes the focus, which hides the panel, so this holds
+    /// what to bring back and run when it's done.
+    private var resume: (text: String, mode: String, source: NSRunningApplication?)?
     /// Size the user dragged the panel to; nil = auto-fit to content. Kept until ⌘0 or app quit.
     private var userSize: NSSize?
     /// ⌘+ / ⌘- font-size offset for this app session.
@@ -135,6 +141,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         sourceApp = source
         cancelRun()
         state = .idle
+        needsLogin = false
         result = ""
         lastInput = ""
         lastMode = -1
@@ -161,6 +168,8 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
     private func enter() {
         if isCurrentResult(), state == .done || state == .running {
             accept(copyOnly: false)
+        } else if needsLogin, isCurrentResult() {
+            if resume == nil { startLogin() }
         } else if !currentInput.isEmpty {
             run()
         }
@@ -191,6 +200,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         lastMode = modeIndex
         result = ""
         state = .running
+        needsLogin = false
         pendingAccept = nil
         notice = nil
         started = Date()
@@ -206,6 +216,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         lastMode = modeIndex
         result = l.result
         state = .done
+        needsLogin = false
         pendingAccept = nil
         notice = nil
         status.stringValue = "上次結果"
@@ -253,6 +264,48 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.06) { SystemIO.paste() }
     }
 
+    // MARK: login
+
+    private static let waitingForLogin = "在瀏覽器登入 Claude，完成後會自動翻譯…"
+
+    @objc private func loginClicked() {
+        resume == nil ? startLogin() : cancelLogin()
+    }
+
+    private func startLogin() {
+        guard needsLogin else { return }
+        waitForLogin()
+        bridge.login { [weak self] ok, message in self?.loginFinished(ok, message) }
+    }
+
+    /// Shows that a login is under way, and has it bring back the current text.
+    private func waitForLogin() {
+        guard config.modes.indices.contains(lastMode) else { return }
+        resume = (lastInput, config.modes[lastMode].name, sourceApp)
+        setOutput(Self.waitingForLogin, color: .labelColor)
+        relayout()
+    }
+
+    private func cancelLogin() {
+        guard resume != nil else { return }
+        resume = nil
+        bridge.cancelLogin()
+        setOutput("已取消登入", color: .secondaryLabelColor)
+        relayout()
+    }
+
+    private func loginFinished(_ ok: Bool, _ message: String) {
+        guard let r = resume else { return }
+        resume = nil
+        if ok {
+            // Leave the panel alone when it's already in use for something else.
+            if !panel.isVisible || needsLogin { show(prefill: r.text, source: r.source, mode: r.mode) }
+        } else if panel.isVisible, needsLogin {
+            setOutput(message, color: .systemRed)
+            relayout()
+        }
+    }
+
     private func cycleMode(_ step: Int) {
         guard config.modes.count > 1 else { return }
         selectMode((modeIndex + step + config.modes.count) % config.modes.count)
@@ -295,7 +348,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
                 pendingAccept = nil
                 accept(copyOnly: copyOnly)
             }
-        case let .error(id, message):
+        case let .error(id, message, auth):
             guard id == activeId || id == -1 else { return }
             if id == -1 && state != .running {
                 notice = message
@@ -306,6 +359,9 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
             state = .failed
             activeId = nil
             pendingAccept = nil
+            status.stringValue = shortModel
+            needsLogin = auth
+            if auth, resume != nil { return waitForLogin() } // the login is already open in the browser
             setOutput(message, color: .systemRed)
             relayout()
         }
@@ -330,6 +386,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
             recallLast()
             return true
         case #selector(NSResponder.cancelOperation(_:)):
+            if needsLogin { cancelLogin() }
             hide()
             return true
         default:
@@ -428,6 +485,11 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         status.alignment = .right
         footer.textColor = .tertiaryLabelColor
         header.onSelect = { [weak self] i in self?.selectMode(i) }
+        loginButton.bezelStyle = .rounded
+        loginButton.target = self
+        loginButton.action = #selector(loginClicked)
+        loginButton.refusesFirstResponder = true
+        root.addSubview(loginButton)
         separator.boxType = .separator
         root.addSubview(separator)
 
@@ -547,14 +609,22 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
         separator.isHidden = !showOutput
         outputScroll.isHidden = !showOutput
+        loginButton.isHidden = !needsLogin
+        loginButton.title = resume == nil ? "登入 Claude" : "取消登入"
+        loginButton.sizeToFit()
+        let loginH = needsLogin ? loginButton.frame.height + 12 : 0
         if showOutput {
             separator.frame = NSRect(x: pad, y: y, width: inner, height: 1)
             y += 1 + 12
             let outText = textHeight(output, width: inner)
-            let outH = userSize.map { max(lineH * 2, $0.height - y - 12 - footerH) }
+            let outH = userSize.map { max(lineH * 2, $0.height - y - 12 - loginH - footerH) }
                 ?? min(outText, max(lineH * 4, vf.height * 0.78 - y - 12 - footerH)) // the top sits 20% down
             outputScroll.frame = NSRect(x: pad, y: y, width: inner, height: outH)
             y += outH + 12
+            if needsLogin {
+                loginButton.setFrameOrigin(NSPoint(x: pad, y: y))
+                y += loginH
+            }
         }
 
         footer.stringValue = footerText()
@@ -594,6 +664,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         if let copyOnly = pendingAccept {
             return "完成後自動\(copyOnly || config.onAccept != "paste" ? "複製" : "貼上")…   esc 取消"
         }
+        if needsLogin { return resume == nil ? "↵ 登入   ⌘R 重試   esc 關閉" : "esc 取消登入" }
         let accept = config.onAccept == "paste" ? "貼上" : "複製"
         let tab = config.modes.count > 1 ? "   ⇥ 切換模式" : ""
         if state == .done || state == .running, isCurrentResult() {

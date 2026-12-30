@@ -60,6 +60,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // Otherwise pressing the current hotkey opens the panel instead of being recorded.
             if on { Hotkey.shared.unregister() } else { self?.registerHotkey() }
         }
+        model.fetchAuth = { [weak self] done in self?.bridge.auth(done) }
+        model.startLogin = { [weak self] done in self?.bridge.login(done) }
+        model.stopLogin = { [weak self] in self?.bridge.cancelLogin() }
         model.hotkeyError = { [weak self] in self?.hotkeyError }
         return SettingsController(model: model)
     }
@@ -73,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             c.ok(["pid": Int(ProcessInfo.processInfo.processIdentifier), "version": Self.version])
         case "status":
             if reloadIfNeeded() { applyConfig() }
-            bridge.status { [weak self] s in
+            bridge.status { [weak self] s in self?.bridge.auth { auth in
                 guard let self else { return }
                 var sidecar: [String: Any] = ["running": self.bridge.isRunning]
                 if let pid = self.bridge.pid { sidecar["pid"] = Int(pid) }
@@ -81,6 +84,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     sidecar["spare"] = s.spare
                     sidecar["runs"] = s.runs
                     if let claude = s.claude { sidecar["claude"] = claude }
+                }
+                var login: [String: Any] = ["loggedIn": NSNull()]
+                if let auth {
+                    login = ["loggedIn": auth.loggedIn, "method": auth.method ?? NSNull(), "plan": auth.plan ?? NSNull()]
                 }
                 c.ok([
                     "pid": Int(ProcessInfo.processInfo.processIdentifier),
@@ -94,8 +101,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                     "accessibility": SystemIO.trusted,
                     "loginItem": SMAppService.mainApp.status == .enabled,
                     "sidecar": sidecar,
+                    "login": login,
                 ])
-            }
+            } }
         case "run":
             if reloadIfNeeded() { applyConfig() }
             let text = (req["text"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -115,7 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 switch e {
                 case let .delta(_, t): c.send(["type": "delta", "text": t])
                 case let .done(_, ms, warm): c.send(["type": "done", "ms": ms, "warm": warm])
-                case let .error(_, m): c.fail(m)
+                case let .error(_, m, auth): c.fail(auth ? "\(m)。執行 textup login 登入" : m)
                 }
             }
             c.onClose = { [weak self] in self?.bridge.cancel(id: id) }
@@ -123,6 +131,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if reloadIfNeeded() { applyConfig() }
             panel.show(prefill: req["text"] as? String, source: nil, mode: req["mode"] as? String)
             c.ok()
+        case "login":
+            bridge.auth { [weak self] auth in
+                guard let self, !c.closed else { return }
+                if auth?.loggedIn == true { return c.ok(["already": true]) }
+                c.onClose = { [weak self] in self?.bridge.cancelLogin() }
+                self.bridge.login { ok, message in
+                    c.onClose = nil
+                    ok ? c.ok() : c.fail(message)
+                }
+            }
         case "settings":
             settings.show()
             c.ok()

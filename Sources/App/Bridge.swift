@@ -1,11 +1,21 @@
 import Foundation
 
+/// Claude Code's login, as reported by `claude auth status` and the last run.
+struct ClaudeAuth {
+    let loggedIn: Bool
+    let method: String?
+    let plan: String?
+
+    var isSubscription: Bool { method == "claude.ai" }
+}
+
 /// Runs the Node sidecar (Claude Agent SDK) and talks JSON lines over stdin/stdout.
 final class Bridge {
     enum Event {
         case delta(Int, String)
         case done(Int, Int, Bool)
-        case error(Int, String)
+        /// auth: Claude refused the login, so logging in again would fix it.
+        case error(Int, String, auth: Bool)
     }
 
     /// Sidecar status, as reported by the sidecar (nil when it isn't running).
@@ -20,6 +30,8 @@ final class Bridge {
 
     private var handlers: [Int: (Event) -> Void] = [:]
     private var statusWaiters: [(Status?) -> Void] = []
+    private var authWaiters: [(ClaudeAuth?) -> Void] = []
+    private var loginWaiter: ((Bool, String) -> Void)?
     private var nextExternalId = 1_000_000
 
     private var proc: Process?
@@ -130,6 +142,42 @@ final class Bridge {
         waiters.forEach { $0(s) }
     }
 
+    /// Asks for the Claude login; nil when it's unknown (no sidecar, no claude CLI, no answer in time).
+    func auth(_ done: @escaping (ClaudeAuth?) -> Void) {
+        guard proc != nil else { return done(nil) }
+        authWaiters.append(done)
+        if authWaiters.count == 1 { write(["type": "auth"]) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { [weak self] in self?.finishAuth(nil) }
+    }
+
+    private func finishAuth(_ a: ClaudeAuth?) {
+        let waiters = authWaiters
+        authWaiters = []
+        waiters.forEach { $0(a) }
+    }
+
+    /// Opens Claude's sign-in page in the browser; calls back with success and an error message.
+    /// A new login replaces one that is still waiting.
+    func login(_ done: @escaping (Bool, String) -> Void) {
+        finishLogin(false, "已重新開始登入")
+        if proc == nil { start() }
+        guard proc != nil else { return done(false, "sidecar 沒在執行") }
+        loginWaiter = done
+        write(["type": "login"])
+    }
+
+    func cancelLogin() {
+        guard loginWaiter != nil else { return }
+        loginWaiter = nil
+        write(["type": "login-cancel"])
+    }
+
+    private func finishLogin(_ ok: Bool, _ message: String) {
+        let w = loginWaiter
+        loginWaiter = nil
+        w?(ok, message)
+    }
+
     func cancel(id: Int) {
         handlers[id] = nil
         write(["type": "cancel", "id": id])
@@ -161,11 +209,21 @@ final class Bridge {
                                     claude: obj["claude"] as? String))
                 continue
             }
+            if type == "auth" {
+                finishAuth((obj["loggedIn"] as? Bool).map {
+                    ClaudeAuth(loggedIn: $0, method: obj["method"] as? String, plan: obj["plan"] as? String)
+                })
+                continue
+            }
+            if type == "login" {
+                finishLogin(obj["ok"] as? Bool ?? false, obj["message"] as? String ?? "")
+                continue
+            }
             guard let id = obj["id"] as? Int else { continue }
             switch type {
             case "delta": dispatch(.delta(id, obj["text"] as? String ?? ""), id: id)
             case "done": dispatch(.done(id, obj["ms"] as? Int ?? 0, obj["warm"] as? Bool ?? false), id: id)
-            case "error": dispatch(.error(id, obj["message"] as? String ?? "unknown error"), id: id)
+            case "error": dispatch(.error(id, obj["message"] as? String ?? "unknown error", auth: obj["auth"] as? Bool ?? false), id: id)
             default: break
             }
         }
@@ -181,17 +239,19 @@ final class Bridge {
     private func failHandlers(_ msg: String) {
         let hs = handlers
         handlers = [:]
-        for (id, h) in hs { h(.error(id, msg)) }
+        for (id, h) in hs { h(.error(id, msg, auth: false)) }
     }
 
     private func exited() {
         proc = nil
         stdin = nil
         finishStatus(nil)
+        finishAuth(nil)
+        finishLogin(false, "sidecar 結束了")
         let msg = "sidecar 結束了，詳見 ~/Library/Logs/textup.log"
         failHandlers(msg)
         guard !stopping else { return }
-        onEvent?(.error(-1, msg))
+        onEvent?(.error(-1, msg, auth: false))
         restarts += 1
         if restarts <= 5 {
             DispatchQueue.main.asyncAfter(deadline: .now() + Double(restarts)) { self.start() }
@@ -205,7 +265,7 @@ final class Bridge {
     private func fail(_ msg: String) {
         log?.write(Data("[app] \(msg)\n".utf8))
         failHandlers(msg)
-        onEvent?(.error(-1, msg))
+        onEvent?(.error(-1, msg, auth: false))
     }
 
     private func findNode() -> String? {

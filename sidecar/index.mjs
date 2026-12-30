@@ -4,10 +4,13 @@
 // in : {"type":"config","model","effort","prewarm","claude"}
 //      {"type":"run","id","system","text"}
 //      {"type":"cancel","id"} {"type":"warm"} {"type":"status"}
-// out: {"type":"delta","id","text"} {"type":"done","id","ms","warm"} {"type":"error","id","message"}
+//      {"type":"auth"} {"type":"login"} {"type":"login-cancel"}
+// out: {"type":"delta","id","text"} {"type":"done","id","ms","warm"} {"type":"error","id","message","auth"}  (auth: logging in would fix it)
 //      {"type":"status","spare":"ready|warming|none","runs","claude"}
+//      {"type":"auth","loggedIn":true|false|null,"method","plan"} {"type":"login","ok","message"}
 
 import { query, prewarm } from '@anthropic-ai/claude-agent-sdk';
+import { execFile, spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { existsSync, mkdirSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -27,6 +30,7 @@ const WORKDIR = join(homedir(), 'Library', 'Caches', 'textup');
 const SPARE_MAX_AGE_MS = 20 * 60_000; // recycle idle spares (stale auth after sleep, CLI updates)
 const SPARE_REFRESH_MS = 18 * 60_000; // swap an idle spare before it expires, so the next run is still warm
 const RUN_TIMEOUT_MS = 90_000;
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
 
 mkdirSync(WORKDIR, { recursive: true });
 
@@ -36,6 +40,8 @@ const log = (...a) => process.stderr.write(`[${new Date().toISOString()}] ${a.jo
 let cfg = { model: 'claude-sonnet-5-6', effort: 'low', prewarm: true, claude: '' };
 let spare = null; // { key, born, p: Promise<SpareProcess> }
 const runs = new Map(); // id -> { q, cancelled }
+let authFailed = false; // the last run was refused, whatever `claude auth status` says (e.g. a revoked login)
+let loginProc = null;
 
 function claudePath() {
   const expand = (p) => (p.startsWith('~/') ? join(homedir(), p.slice(2)) : p);
@@ -145,6 +151,12 @@ async function takeSpare() {
 async function pump(q, id, r) {
   let emitted = false;
   let assistantError;
+  const failed = (detail) => ({
+    ok: false,
+    emitted,
+    auth: isAuthError(assistantError),
+    error: r.cancelled ? 'cancelled' : describeError(assistantError, detail),
+  });
   // Manual iteration: `for await` + return would await the iterator's return(),
   // which waits ~1s for the CLI to exit.
   const it = q[Symbol.asyncIterator]();
@@ -172,12 +184,12 @@ async function pump(q, id, r) {
           return { ok: true, emitted };
         }
         const detail = m.subtype === 'success' ? m.result : (m.errors || []).join('; ');
-        return { ok: false, emitted, error: describeError(assistantError, detail) };
+        return failed(detail);
       }
     }
-    return { ok: false, emitted, error: r.cancelled ? 'cancelled' : describeError(assistantError, '沒有收到結果') };
+    return failed('沒有收到結果');
   } catch (e) {
-    return { ok: false, emitted, error: r.cancelled ? 'cancelled' : describeError(assistantError, e.message) };
+    return failed(e.message);
   } finally {
     // Fire and forget: don't wait for the CLI to shut down.
     void it.return?.().catch(() => {});
@@ -185,11 +197,14 @@ async function pump(q, id, r) {
   }
 }
 
+const isAuthError = (code) => code === 'authentication_failed' || code === 'oauth_org_not_allowed';
+
 function describeError(code, detail) {
   switch (code) {
     case 'authentication_failed':
+      return '尚未登入 Claude，或登入已失效';
     case 'oauth_org_not_allowed':
-      return `Claude 認證失敗：在終端機執行 claude 並 /login（${detail}）`;
+      return `這個 Claude 帳號不能使用，請換一個帳號登入（${detail}）`;
     case 'rate_limit':
     case 'billing_error':
       return `Claude 額度用完或被限流：${detail}`;
@@ -232,7 +247,8 @@ async function run({ id, system, text }) {
     }
     if (r.cancelled) return;
     if (res.ok) send({ type: 'done', id, ms: Date.now() - t0, warm });
-    else send({ type: 'error', id, message: res.error });
+    else send({ type: 'error', id, message: res.error, auth: res.auth });
+    if (res.ok || res.auth) authFailed = !res.ok;
     log(`run ${id}: ${res.ok ? 'ok' : 'error'} ${Date.now() - t0}ms warm=${warm}`);
   } catch (e) {
     if (!r.cancelled) send({ type: 'error', id, message: e.message });
@@ -249,6 +265,55 @@ function cancel(id) {
   if (!r) return;
   r.cancelled = true;
   try { r.q?.close(); } catch {}
+}
+
+// ── Login (Claude Code's own browser flow; tokens never pass through here) ──
+
+function sendAuth() {
+  const exe = claudePath();
+  if (!exe) return send({ type: 'auth', loggedIn: null });
+  // Exits non-zero when logged out, but still prints JSON.
+  execFile(exe, ['auth', 'status', '--json'], { env: childEnv(), timeout: 5000 }, (_err, stdout) => {
+    try {
+      const s = JSON.parse(stdout);
+      send({ type: 'auth', loggedIn: !!s.loggedIn && !authFailed, method: s.authMethod ?? null, plan: s.subscriptionType ?? null });
+    } catch {
+      send({ type: 'auth', loggedIn: null });
+    }
+  });
+}
+
+function cancelLogin() {
+  const p = loginProc;
+  loginProc = null; // first, so its exit isn't reported
+  p?.kill();
+}
+
+function login() {
+  cancelLogin();
+  const exe = claudePath();
+  if (!exe) return send({ type: 'login', ok: false, message: '找不到 claude CLI，請先安裝 Claude Code' });
+  // Its output holds the one-time sign-in URL, so it isn't logged.
+  const p = spawn(exe, ['auth', 'login', '--claudeai'], { env: childEnv(), stdio: 'ignore' });
+  loginProc = p;
+  const finish = (ok, message) => {
+    clearTimeout(timer);
+    if (loginProc !== p) return;
+    loginProc = null;
+    log('login:', ok ? 'ok' : message);
+    if (ok) {
+      authFailed = false;
+      dropSpare(); // started without this login
+      warmUp();
+    }
+    send({ type: 'login', ok, message });
+  };
+  const timer = setTimeout(() => {
+    finish(false, '登入逾時，請再試一次');
+    p.kill();
+  }, LOGIN_TIMEOUT_MS);
+  p.on('error', (e) => finish(false, `無法開始登入：${e.message}`));
+  p.on('close', (code) => finish(code === 0, code === 0 ? '' : '登入沒有完成，請再試一次'));
 }
 
 const rl = createInterface({ input: process.stdin });
@@ -272,11 +337,18 @@ rl.on('line', (line) => {
   } else if (msg.type === 'status') {
     const state = !spare ? 'none' : spare.ready ? 'ready' : 'warming';
     send({ type: 'status', spare: state, runs: runs.size, claude: claudePath() ?? null });
+  } else if (msg.type === 'auth') {
+    sendAuth();
+  } else if (msg.type === 'login') {
+    login();
+  } else if (msg.type === 'login-cancel') {
+    cancelLogin();
   }
 });
 
 const shutdown = () => {
   dropSpare();
+  cancelLogin();
   for (const id of runs.keys()) cancel(id);
   setTimeout(() => process.exit(0), 100);
 };

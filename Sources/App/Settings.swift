@@ -13,6 +13,9 @@ final class SettingsModel: ObservableObject {
     @Published var prompt = "" { didSet { if prompt != oldValue { promptChanged() } } }
     @Published private(set) var loginItem = false
     @Published private(set) var recording = false
+    @Published private(set) var auth: ClaudeAuth?
+    @Published private(set) var loggingIn = false
+    @Published private(set) var loginError: String?
     @Published var error: String?
 
     /// Called after a write, so the app applies it.
@@ -20,6 +23,9 @@ final class SettingsModel: ObservableObject {
     /// The app lets go of the global hotkey while a new one is being recorded.
     var onRecording: ((Bool) -> Void)?
     var hotkeyError: (() -> String?)?
+    var fetchAuth: ((@escaping (ClaudeAuth?) -> Void) -> Void)?
+    var startLogin: ((@escaping (Bool, String) -> Void) -> Void)?
+    var stopLogin: (() -> Void)?
 
     private let defaultModes: URL?
     /// The selected mode's prompt as last read or written; differs from `prompt` while there are unsaved edits.
@@ -76,6 +82,28 @@ final class SettingsModel: ObservableObject {
             self.error = "開機自動啟動設定失敗：\(error.localizedDescription)"
         }
         loginItem = SMAppService.mainApp.status == .enabled
+    }
+
+    func refreshAuth() {
+        fetchAuth? { [weak self] a in
+            self?.auth = a
+            if a?.loggedIn == true { self?.loginError = nil }
+        }
+    }
+
+    func logIn() {
+        loggingIn = true
+        loginError = nil
+        startLogin? { [weak self] ok, message in
+            self?.loggingIn = false
+            self?.loginError = ok ? nil : message
+            self?.refreshAuth()
+        }
+    }
+
+    func cancelLogin() {
+        loggingIn = false
+        stopLogin?()
     }
 
     func setRecording(_ on: Bool) {
@@ -217,7 +245,10 @@ final class SettingsController: NSObject, NSWindowDelegate {
         return w
     }
 
-    func windowDidBecomeKey(_ notification: Notification) { model.refresh() }
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.refresh()
+        model.refreshAuth()
+    }
 
     func windowDidResignKey(_ notification: Notification) {
         model.setRecording(false)
@@ -389,6 +420,7 @@ struct GeneralView: View {
     var body: some View {
         let c = model.config
         Form {
+            LabeledContent("Claude 帳號") { AccountField(model: model) }
             LabeledContent("快捷鍵") {
                 VStack(alignment: .trailing, spacing: 4) {
                     HotkeyField(model: model)
@@ -417,6 +449,35 @@ struct GeneralView: View {
             }
         }
         .formStyle(.grouped)
+    }
+}
+
+struct AccountField: View {
+    @ObservedObject var model: SettingsModel
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            if model.loggingIn {
+                HStack {
+                    ProgressView().controlSize(.small)
+                    Text("在瀏覽器完成登入…").foregroundStyle(.secondary)
+                    Button("取消") { model.cancelLogin() }
+                }
+            } else if let a = model.auth {
+                if a.loggedIn {
+                    Text(a.isSubscription ? "已登入\(a.plan.map { "（\($0.capitalized)）" } ?? "")" : "已登入（不是訂閱帳號）")
+                        .foregroundStyle(a.isSubscription ? Color.secondary : .orange)
+                } else {
+                    HStack {
+                        Text("未登入").foregroundStyle(.orange)
+                        Button("登入 Claude") { model.logIn() }
+                    }
+                }
+            } else {
+                Text("無法確認").foregroundStyle(.secondary)
+            }
+            if let e = model.loginError { Text(e).font(.caption).foregroundStyle(.orange) }
+        }
     }
 }
 
