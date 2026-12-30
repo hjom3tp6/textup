@@ -49,4 +49,15 @@ Then have the user try it: select text in any app, press the hotkey, press Enter
 
 ## 6. Finish
 
-In a few lines: the hotkey, Tab switches between translate and correct, settings are in `~/.config/textup/`, `make uninstall` removes it. If doctor warned about `path`, offer to add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zprofile`; edit the file only after a yes.
+Keep it short, but always cover these:
+- The hotkey, and that Tab switches between translate and correct.
+- **Tune the prompts**: each mode is a plain-text prompt in `~/.config/textup/modes/`. If translations are not to their taste (tone, terms to keep in English, formality), they can change it. Give one example that fits them, such as "keep technical terms in English".
+- **Add their own modes**: any instruction can be a mode, such as a polite work email, a summary in three points, or a reply in Japanese. It shows up as another Tab.
+- **They can just ask you**: hotkey, model, font size, prompts and modes can all be changed by saying so in Claude Code from this folder, now or later. Changes apply without restarting textup.
+- `make uninstall` removes it and keeps their settings.
+
+Then ask in plain text, not with AskUserQuestion, whether they want to tune a prompt or add a mode now. If yes, do it, show the result of a `~/.local/bin/textup run -m MODE "..."` on a sample, and adjust until they like it:
+- Tune: read `~/.config/textup/modes/NAME.md`, make the smallest edit that does it, and show what changed. The original is in `defaults/modes/` if they want it back.
+- Add: `~/.local/bin/textup mode add NAME "PROMPT"`. NAME is short, such as `polite-en`.
+
+If doctor warned about `path`, offer to add `export PATH="$HOME/.local/bin:$PATH"` to `~/.zprofile`; edit the file only after a yes.
