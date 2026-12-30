@@ -8,6 +8,7 @@ textup — 控制 TextUp.app、改設定
 用法:
   textup run [-m MODE | -p PROMPT] [TEXT...]   翻譯／潤稿，結果串流到 stdout（沒給 TEXT 就讀 stdin）
   textup open [-m MODE] [TEXT...]              打開視窗（有 TEXT 就直接跑）
+  textup settings                             打開設定視窗
   textup toggle | hide                         開關視窗（toggle 同快捷鍵，會抓選取文字）
 
   textup status                                app、sidecar、權限、設定狀態
@@ -192,58 +193,8 @@ func notifyReload() {
 
 // MARK: config file editing
 
-func configText() -> String {
-    (try? String(contentsOf: Config.file, encoding: .utf8)) ?? ""
-}
-
-func writeConfig(_ text: String) {
-    do {
-        try FileManager.default.createDirectory(at: Config.dir, withIntermediateDirectories: true)
-        try text.write(to: Config.file, atomically: true, encoding: .utf8)
-    } catch {
-        die("寫入 \(tilde(Config.file.path)) 失敗：\(error.localizedDescription)")
-    }
-}
-
-func lineKey(_ line: String) -> String? {
-    let t = line.trimmingCharacters(in: .whitespaces)
-    guard !t.hasPrefix("#"), let eq = t.firstIndex(of: "=") else { return nil }
-    return t[..<eq].trimmingCharacters(in: .whitespaces).lowercased()
-}
-
-/// `# key = …` (a commented-out example), so a new value lands next to it.
-func isCommented(_ line: String, key: String) -> Bool {
-    let t = line.trimmingCharacters(in: .whitespaces)
-    guard t.hasPrefix("#") else { return false }
-    let body = t.drop { $0 == "#" || $0 == " " }
-    guard body.lowercased().hasPrefix(key) else { return false }
-    return body.dropFirst(key.count).trimmingCharacters(in: .whitespaces).hasPrefix("=")
-}
-
-/// Sets (or with nil, removes) a key in the config text, keeping comments and order.
-func setting(_ text: String, key: String, value: String?) -> String {
-    var lines = text.components(separatedBy: "\n")
-    let found = lines.indices.filter { lineKey(lines[$0]) == key }
-    guard let value else {
-        for i in found.reversed() { lines.remove(at: i) }
-        return lines.joined(separator: "\n")
-    }
-    let newLine = "\(key) = \(value)"
-    if let last = found.last {
-        lines[last] = newLine
-        for i in found.dropLast().reversed() { lines.remove(at: i) }
-    } else if let c = lines.lastIndex(where: { isCommented($0, key: key) }) {
-        lines.insert(newLine, at: c + 1)
-    } else if lines.last == "" {
-        lines.insert(newLine, at: lines.count - 1)
-    } else {
-        lines.append(newLine)
-    }
-    return lines.joined(separator: "\n")
-}
-
-func explicitKeys() -> Set<String> {
-    Set(configText().components(separatedBy: "\n").compactMap(lineKey))
+func writeFailed(_ url: URL, _ error: Error) -> Never {
+    die("寫入 \(tilde(url.path)) 失敗：\(error.localizedDescription)")
 }
 
 func checkKey(_ key: String) -> String {
@@ -255,23 +206,15 @@ func checkKey(_ key: String) -> String {
 }
 
 func setConfig(_ key: String, _ value: String?) {
-    writeConfig(setting(configText(), key: key, value: value))
+    do { try ConfigFile.set(key, value) } catch { writeFailed(Config.file, error) }
     notifyReload()
 }
 
 // MARK: modes
 
 func validModeName(_ name: String) -> String {
-    let ok = !name.isEmpty && !name.hasPrefix(".") && name.unicodeScalars.allSatisfy {
-        CharacterSet.alphanumerics.contains($0) || "-_.".unicodeScalars.contains($0)
-    }
-    guard ok else { die("模式名稱只能用英數字、-、_、.：\(name)") }
+    guard ConfigFile.isValidModeName(name) else { die("\(ConfigFile.modeNameRule)：\(name)") }
     return name
-}
-
-func modeFiles() -> [String] {
-    let names = (try? FileManager.default.contentsOfDirectory(atPath: Config.modesDir.path)) ?? []
-    return names.filter { $0.hasSuffix(".md") }.map { String($0.dropLast(3)) }.sorted()
 }
 
 func requireModeFile(_ name: String) {
@@ -403,7 +346,7 @@ func cmdConfig() {
             for (k, _) in Config.keys { o[k] = c.value(k) ?? "" }
             return printJSON(o)
         }
-        let set = explicitKeys()
+        let set = ConfigFile.explicitKeys()
         let width = Config.keys.map { $0.key.count }.max() ?? 0
         for (k, _) in Config.keys {
             let v = c.value(k) ?? ""
@@ -465,7 +408,7 @@ func cmdMode() {
     switch next() ?? "ls" {
     case "ls", "list":
         noMoreArgs()
-        let all = enabled + modeFiles().filter { !enabled.contains($0) }
+        let all = enabled + ConfigFile.modeFiles().filter { !enabled.contains($0) }
         let fm = FileManager.default
         if json {
             return printJSON(all.map { n -> [String: Any] in
@@ -507,8 +450,7 @@ func cmdMode() {
                 die("內容是空的，沒有新增")
             }
         } else {
-            do { try (prompt.trimmingCharacters(in: .whitespacesAndNewlines) + "\n").write(to: url, atomically: true, encoding: .utf8) }
-            catch { die("寫入 \(tilde(url.path)) 失敗：\(error.localizedDescription)") }
+            do { try ConfigFile.writeMode(name, prompt) } catch { writeFailed(url, error) }
         }
         if !enabled.contains(name) { setModes(enabled + [name]) }
         emit("已新增模式 \(name)（\(tilde(url.path))）\n")
@@ -561,6 +503,9 @@ case "open", "show":
 case "toggle":
     noMoreArgs()
     request(["cmd": "toggle"], autostart: true)
+case "settings":
+    noMoreArgs()
+    request(["cmd": "settings"], autostart: true)
 case "hide":
     noMoreArgs()
     if appRunning { request(["cmd": "hide"]) }

@@ -9,7 +9,7 @@ import Foundation
 ///   {"type":"ok", …data}                command succeeded         (final)
 ///   {"type":"error","message"}          command or run failed     (final)
 ///
-/// Commands: ping, status, run{text,mode?,prompt?}, show{text?,mode?}, hide, toggle,
+/// Commands: ping, status, run{text,mode?,prompt?}, show{text?,mode?}, hide, toggle, settings,
 ///           reload, restart-sidecar, login-item{enable?}, quit
 enum IPC {
     static var dir: URL {

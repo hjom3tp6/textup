@@ -10,6 +10,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var loginItem: NSMenuItem!
     private var hotkeyError: String?
     private let control = ControlServer()
+    private lazy var settings = makeSettings()
+    private var settingsLoaded = false
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         Config.installDefaults(from: Bundle.main.resourceURL)
@@ -18,6 +20,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel = PanelController(config: config, bridge: bridge)
         bridge.start()
         setupStatusItem()
+        setupMainMenu()
         ClipboardWatcher.shared.start()
 
         Hotkey.shared.onPress = { [weak self] in self?.hotkeyPressed() }
@@ -38,8 +41,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if settingsLoaded { settings.flush() }
         control.stop()
         bridge.stop()
+    }
+
+    /// Opening the app again (Finder, Launchpad, Spotlight) shows the settings: it has no other window or Dock icon.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        settings.show()
+        return false
+    }
+
+    private func makeSettings() -> SettingsController {
+        settingsLoaded = true
+        let model = SettingsModel(defaultModes: Bundle.main.resourceURL?.appendingPathComponent("defaults/modes"))
+        model.onSaved = { [weak self] in self?.reloadConfig() }
+        model.onRecording = { [weak self] on in
+            // Otherwise pressing the current hotkey opens the panel instead of being recorded.
+            if on { Hotkey.shared.unregister() } else { self?.registerHotkey() }
+        }
+        model.hotkeyError = { [weak self] in self?.hotkeyError }
+        return SettingsController(model: model)
     }
 
     // MARK: CLI (see IPC.swift for the protocol)
@@ -100,6 +122,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "show":
             if reloadIfNeeded() { applyConfig() }
             panel.show(prefill: req["text"] as? String, source: nil, mode: req["mode"] as? String)
+            c.ok()
+        case "settings":
+            settings.show()
             c.ok()
         case "hide":
             panel.hide()
@@ -179,6 +204,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.apply(config: config)
         bridge.update(config: config)
         registerHotkey()
+        if settingsLoaded { settings.model.refresh() }
     }
 
     private func registerHotkey() {
@@ -199,6 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.delegate = self
         menu.addItem(item("Open", #selector(openPanel)))
         menu.addItem(.separator())
+        menu.addItem(item("Settings…", #selector(openSettings)))
         menu.addItem(item("Edit Config…", #selector(editConfig)))
         menu.addItem(item("Open Config Folder", #selector(openConfigFolder)))
         menu.addItem(item("Reload Config", #selector(reloadConfig)))
@@ -209,6 +236,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(loginItem)
         menu.addItem(item("Quit", #selector(quit)))
         statusItem.menu = menu
+    }
+
+    /// Never visible (no Dock icon), but ⌘C / ⌘V / ⌘Z / ⌘W in the settings window come from here.
+    private func setupMainMenu() {
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        main.addItem(NSMenuItem()) // the app menu's slot
+        let holder = NSMenuItem()
+        holder.submenu = edit
+        main.addItem(holder)
+        NSApp.mainMenu = main
     }
 
     private func item(_ title: String, _ sel: Selector) -> NSMenuItem {
@@ -227,6 +272,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         panel.show(prefill: nil, source: nil)
     }
 
+    @objc private func openSettings() { settings.show() }
     @objc private func editConfig() { NSWorkspace.shared.open(Config.file) }
     @objc private func openConfigFolder() { NSWorkspace.shared.open(Config.dir) }
     @objc private func showLog() { NSWorkspace.shared.open(Bridge.logURL) }

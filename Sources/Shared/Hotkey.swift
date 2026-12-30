@@ -52,6 +52,36 @@ final class Hotkey {
         return (key, mods)
     }
 
+    /// Config spelling for a key press ("ctrl+shift+space"), or nil when it can't be a hotkey:
+    /// an unknown key, or no modifier on anything but an F-key.
+    static func spec(keyCode: UInt32, cmd: Bool, ctrl: Bool, option: Bool, shift: Bool) -> String? {
+        // Several names share a code (return/enter, escape/esc): the longest is the most readable.
+        guard let key = keyCodes.filter({ $0.value == keyCode }).keys.max(by: { ($0.count, $0) < ($1.count, $1) })
+        else { return nil }
+        let mods = [(ctrl, "ctrl"), (option, "option"), (shift, "shift"), (cmd, "cmd")].filter(\.0).map(\.1)
+        guard !mods.isEmpty || isFunctionKey(key) else { return nil }
+        return (mods + [key]).joined(separator: "+")
+    }
+
+    /// Only Shift plus a typing key: it also fires while typing with Shift held.
+    static func firesWhileTyping(_ spec: String) -> Bool {
+        let parts = spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard let key = parts.last, !isFunctionKey(key) else { return false }
+        return parts.dropLast().allSatisfy { $0 == "shift" }
+    }
+
+    /// "ctrl+shift+space" → "⌃⇧Space"
+    static func display(_ spec: String) -> String {
+        let symbols = ["cmd": "⌘", "command": "⌘", "super": "⌘", "ctrl": "⌃", "control": "⌃",
+                       "opt": "⌥", "option": "⌥", "alt": "⌥", "shift": "⇧"]
+        return spec.lowercased().split(separator: "+").map { $0.trimmingCharacters(in: .whitespaces) }
+            .map { symbols[$0] ?? $0.capitalized }.joined()
+    }
+
+    private static func isFunctionKey(_ key: String) -> Bool {
+        key.count > 1 && key.hasPrefix("f") && Int(key.dropFirst()) != nil
+    }
+
     private static let keyCodes: [String: UInt32] = {
         var m: [String: UInt32] = [
             "a": 0, "s": 1, "d": 2, "f": 3, "h": 4, "g": 5, "z": 6, "x": 7, "c": 8, "v": 9,

@@ -29,6 +29,23 @@ private final class OverlayScrollView: NSScrollView {
     }
 }
 
+/// The mode names on top: click one to switch to it.
+private final class ModeLabel: NSTextField {
+    var spans: [ClosedRange<CGFloat>] = [] { didSet { window?.invalidateCursorRects(for: self) } }
+    var onSelect: ((Int) -> Void)?
+    override var mouseDownCanMoveWindow: Bool { false }
+    override func mouseDown(with event: NSEvent) {
+        let x = convert(event.locationInWindow, from: nil).x
+        if let i = spans.firstIndex(where: { $0.contains(x) }) { onSelect?(i) } else { window?.performDrag(with: event) }
+    }
+    override func resetCursorRects() {
+        for s in spans {
+            addCursorRect(NSRect(x: s.lowerBound, y: 0, width: s.upperBound - s.lowerBound, height: bounds.height),
+                          cursor: .pointingHand)
+        }
+    }
+}
+
 private final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
@@ -38,7 +55,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private let panel: Panel
     private let root = FlippedView()
-    private let header = NSTextField(labelWithString: "")
+    private let header = ModeLabel(labelWithString: "")
     private let status = NSTextField(labelWithString: "")
     private let footer = NSTextField(labelWithString: "")
     private let separator = NSBox()
@@ -410,6 +427,7 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
         }
         status.alignment = .right
         footer.textColor = .tertiaryLabelColor
+        header.onSelect = { [weak self] i in self?.selectMode(i) }
         separator.boxType = .separator
         root.addSubview(separator)
 
@@ -555,15 +573,19 @@ final class PanelController: NSObject, NSTextViewDelegate, NSWindowDelegate {
 
     private func modesLabel() -> NSAttributedString {
         let s = NSMutableAttributedString()
+        var spans: [ClosedRange<CGFloat>] = []
         for (i, m) in config.modes.enumerated() {
             if i > 0 { s.append(NSAttributedString(string: "   ")) }
             let on = i == modeIndex
+            let start = s.size().width
             s.append(NSAttributedString(string: m.name.uppercased(), attributes: [
                 .font: NSFont.systemFont(ofSize: 11, weight: on ? .bold : .medium),
                 .foregroundColor: on ? NSColor.controlAccentColor : NSColor.secondaryLabelColor,
                 .kern: 0.6,
             ]))
+            spans.append(start - 2...s.size().width + 6) // the label draws 2pt in; a bit of slack around the name
         }
+        header.spans = spans
         return s
     }
 

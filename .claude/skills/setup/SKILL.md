@@ -58,6 +58,7 @@ Keep it short, but always cover these, the first one most prominently (first, in
 - The hotkey, and that Tab switches between translate and correct.
 - **Tune the prompts**: each mode is a plain-text prompt in `~/.config/textup/modes/`. If translations are not to their taste (tone, terms to keep in English, formality), they can change it. Give one example that fits them, such as "keep technical terms in English".
 - **Add their own modes**: any instruction can be a mode, such as a polite work email, a summary in three points, or a reply in Japanese. It shows up as another Tab.
+- Prefer clicking? The menu bar icon → **Settings…** has the common settings, and modes can be dragged into order there.
 - `make uninstall` removes it and keeps their settings.
 
 Then ask in plain text, not with AskUserQuestion, whether they want to tune a prompt or add a mode now. If yes, do it, show the result of a `~/.local/bin/textup run -m MODE "..."` on a sample, and adjust until they like it:

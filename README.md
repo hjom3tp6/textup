@@ -11,7 +11,7 @@
 | 暖機 | 打開視窗時才 `startup()` | 常駐一個 `prewarm()` spare，用完立刻補下一個 |
 | 入口 | 快捷鍵 → 打字 → Enter → 自動貼上 | 同上；**有選取文字時直接帶入並開始翻譯**；也可 `open "textup://?text=..."` |
 | 結果 | toast 後直接貼上 | 串流顯示在視窗，Enter 貼上 / ⌘↵ 複製 |
-| 設定 | GUI + `config.json` | 純文字 `~/.config/textup/config` + `modes/*.md`（ghostty / nvim 風格） |
+| 設定 | GUI + `config.json` | 設定視窗，或直接改純文字 `~/.config/textup/config` + `modes/*.md` |
 
 實測（Sonnet 5.6、effort low，19 句測試集跑 3 輪）：完整結果中位數約 **0.8s**（p90 1.0s）；冷啟動約 1.0–1.5s。正確率 54/57，沒過的 3 次都是單字 `deploy` 保留原文。Haiku 速度差不多，但只有約 85% 正確。
 
@@ -59,7 +59,7 @@ make uninstall           # 移除（保留 ~/.config/textup）
 | `↑`（輸入框是空的） | 叫回上一筆原文和結果 |
 | `⌘R` | 重新翻譯。同樣的文字、模式、模型再翻一次時會直接顯示上次結果，用這個強制重跑 |
 | `⇧↵` | 換行 |
-| `⇥` / `⇧⇥` / `⌘1…9` | 切換模式（已有結果會直接重跑） |
+| `⇥` / `⇧⇥` / `⌘1…9` / 點模式名稱 | 切換模式（已有結果會直接重跑） |
 | `esc` | 關閉 |
 | `⌘+` / `⌘-` | 放大／縮小字級（這次開 app 期間有效） |
 | `⌘0` | 字級恢復預設，視窗大小恢復自動 |
@@ -88,6 +88,7 @@ textup run -p "Rewrite as a haiku" "..."  # 臨時指示，不用建模式
 textup run --json "..."                   # {"text","ms","warm"}
 textup open "hello"                       # 打開視窗並翻譯；toggle / hide 開關視窗
 
+textup settings                           # 打開設定視窗
 textup status                             # app、sidecar（spare 是否暖好）、權限、警告
 textup start | stop | restart [--sidecar]
 textup login-item on|off
@@ -107,6 +108,15 @@ textup mode edit | show | rm | enable | disable NAME
 `--json` 適用 status / config / mode ls / run / version。`textup status` 在 app 沒執行時 exit 3。
 
 ## 設定
+
+menu bar 圖示 → **Settings…**，或再打開一次 TextUp：
+
+- **模式**：拖曳排序（第一個是預設）、開關、新增、刪除、編輯提示詞（自動儲存），內建模式可以還原
+- **一般**：快捷鍵、模型、Enter 要貼上或複製、帶入選取文字、字級、開機自動啟動
+
+也可以在這個資料夾打開 `claude`，直接說要改什麼。三種方式（視窗、CLI、Claude）改的都是下面的檔案，會互相同步。
+
+### 設定檔
 
 `~/.config/textup/config`（有 `$XDG_CONFIG_HOME` 就用它）。第一次啟動會寫入預設值，之後不會覆蓋。
 格式同 ghostty：`key = value`，`#` 開頭的整行是註解（不支援行尾註解，`#` 後面會被當成值）。存檔後下次按快捷鍵自動套用，或用 `textup config set` 改。
@@ -148,9 +158,9 @@ TextUp.app (Swift/AppKit)                      sidecar (Node, Agent SDK)
 textup CLI（run / open / status / config / mode …）
 ```
 
-- `Sources/App/` — Swift app（`Panel.swift` UI、`Bridge.swift` sidecar 通訊、`ControlServer.swift` CLI 用的 socket、`System.swift` 選取/貼上）
+- `Sources/App/` — Swift app（`Panel.swift` UI、`Settings.swift` 設定視窗、`Bridge.swift` sidecar 通訊、`ControlServer.swift` CLI 用的 socket、`System.swift` 選取/貼上）
 - `Sources/CLI/` — `textup` CLI
-- `Sources/Shared/` — app 和 CLI 共用（`Config.swift`、`Hotkey.swift`、`IPC.swift` socket 協定）
+- `Sources/Shared/` — app 和 CLI 共用（`Config.swift`、`ConfigFile.swift` 寫入設定、`Hotkey.swift`、`IPC.swift` socket 協定）
 - `sidecar/index.mjs` — Agent SDK：`tools: []`、`settingSources: []`、`strictMcpConfig`、`persistSession: false`、thinking 關閉，純文字進出
 - `defaults/` — 第一次啟動寫到 `~/.config/textup/` 的預設檔
 - Log：`~/Library/Logs/textup.log`（menu bar → Show Log）
