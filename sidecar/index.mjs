@@ -33,7 +33,7 @@ mkdirSync(WORKDIR, { recursive: true });
 const send = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 const log = (...a) => process.stderr.write(`[${new Date().toISOString()}] ${a.join(' ')}\n`);
 
-let cfg = { model: 'claude-sonnet-5-5', effort: 'low', prewarm: true, claude: '' };
+let cfg = { model: 'claude-sonnet-5-6', effort: 'low', prewarm: true, claude: '' };
 let spare = null; // { key, born, p: Promise<SpareProcess> }
 const runs = new Map(); // id -> { q, cancelled }
 

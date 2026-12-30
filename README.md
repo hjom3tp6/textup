@@ -13,7 +13,7 @@
 | 結果 | toast 後直接貼上 | 串流顯示在視窗，Enter 貼上 / ⌘↵ 複製 |
 | 設定 | GUI + `config.json` | 純文字 `~/.config/textup/config` + `modes/*.md`（ghostty / nvim 風格） |
 
-實測（Sonnet 5.5、effort low）：一句話完整結果約 **0.7s**（p90 0.9s）；冷啟動約 1.0–1.5s。Haiku 速度差不多，但在 19 句測試集上只有約 85% 正確，Sonnet 約 98%。
+實測（Sonnet 5.6、effort low，19 句測試集跑 3 輪）：完整結果中位數約 **0.8s**（p90 1.0s）；冷啟動約 1.0–1.5s。正確率 54/57，沒過的 3 次都是單字 `deploy` 保留原文。Haiku 速度差不多，但只有約 85% 正確。
 
 ## 需求
 
@@ -82,7 +82,7 @@ textup login-item on|off
 textup logs -f
 
 textup config                             # 所有設定的實際值（標出哪些是預設）
-textup config set model claude-sonnet-5-5 # 會驗證值、保留檔案裡的註解
+textup config set model claude-sonnet-5-6 # 會驗證值、保留檔案裡的註解
 textup config unset model
 textup config edit | check | reload | path
 
@@ -102,7 +102,7 @@ textup mode edit | show | rm | enable | disable NAME
 ```ini
 hotkey = option+space
 # 也可換 claude-haiku-5-5（一樣快但較不穩）/ claude-opus-5-5
-model = claude-sonnet-5-5
+model = claude-sonnet-5-6
 effort = low
 # 常駐暖好的 claude 行程（~165MB）
 prewarm = true
